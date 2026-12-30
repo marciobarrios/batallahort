@@ -2,6 +2,7 @@ import '@fontsource/jersey-10/400.css'
 import './style.css'
 import { drawWeapon } from './art.ts'
 import { Keys } from './keys.ts'
+import { type Press, Pads, START } from './pads.ts'
 import { Ev, type GameEvent, Input, Phase, Sim } from './sim.ts'
 import { Sound } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
@@ -42,6 +43,7 @@ const { instance } = await WebAssembly.instantiateStreaming(fetch(`${import.meta
 const sim = new Sim(instance)
 const view = await View.create(find('#stage'))
 const keys = new Keys()
+const pads = new Pads()
 const sound = new Sound()
 
 let state: 'title' | 'playing' | 'paused' | 'over' = 'title'
@@ -92,6 +94,7 @@ function play() {
   if (state !== 'paused') newGame()
   state = 'playing'
   keys.clear()
+  pads.clear()
 }
 
 function toggleSound() {
@@ -100,9 +103,37 @@ function toggleSound() {
   say(sound.muted ? 'Sense so' : 'Amb so')
 }
 
-/** Shows the buttons for fingers, or the keys. Some computers have both, so the last one used counts. */
-function showTouch(on: boolean) {
-  document.documentElement.classList.toggle('touch', on)
+/** Shows the help for what the players use. Many devices have more than one, so the last one used counts. */
+function showControls(kind: 'keys' | 'touch' | 'gamepad') {
+  if (document.documentElement.className !== kind) document.documentElement.className = kind
+}
+
+/** Gives a team its vegetable. Two teams of the same one would look alike, so the other team swaps. */
+function choose(team: number, kind: number) {
+  if (view.teams[1 - team] === kind) view.teams[1 - team] = view.teams[team]
+  view.teams[team] = kind
+  showTeams()
+}
+
+function onPad({ player, bits }: Press) {
+  showControls('gamepad')
+  if (state === 'playing') {
+    if (bits & START) pause()
+    else view.follow()
+    return
+  }
+  if (bits & (START | Input.Jump)) return play()
+  if (state === 'paused') return
+  // With one controller, up and down go through the teams and the button. With two, each has its team.
+  const stops = [0, 1].map((team) => find<HTMLElement>(`input[name="team-${team}"]:checked`)).concat(playButton)
+  const at = Math.max(0, stops.indexOf(document.activeElement as HTMLElement))
+  if (player === undefined && bits & Input.Up) stops[Math.max(0, at - 1)].focus()
+  if (player === undefined && bits & Input.Down) stops[Math.min(2, at + 1)].focus()
+  const team = player ?? at
+  const step = bits & Input.Right ? 1 : bits & Input.Left ? VEGGIES.length - 1 : 0
+  if (!step || team > 1) return
+  choose(team, (view.teams[team] + step) % VEGGIES.length)
+  if (player === undefined) find<HTMLElement>(`input[name="team-${team}"]:checked`).focus()
 }
 
 function react(events: GameEvent[]) {
@@ -131,7 +162,7 @@ function react(events: GameEvent[]) {
 }
 
 function tick() {
-  sim.tick(keys.take())
+  sim.tick(keys.take() | pads.take(sim.head.team))
   const events = sim.events
   react(events)
   view.tick(sim, events)
@@ -164,6 +195,7 @@ function frame(now: number) {
   // After a hidden tab or a hiccup the game goes on where it was instead of racing to catch up.
   owed += Math.min(now - last, 100)
   last = now
+  for (const press of pads.poll()) onPad(press)
   for (; owed >= TICK_MS; owed -= TICK_MS) if (state === 'playing') tick()
   if (state !== 'title') drawHud()
   view.render(sim)
@@ -178,18 +210,21 @@ addEventListener('keydown', (event) => {
   } else if (event.code === 'KeyM' && !event.repeat) {
     toggleSound()
   } else if (keys.press(event.code)) {
-    showTouch(false)
+    showControls('keys')
     event.preventDefault()
     view.follow()
   }
 })
 addEventListener('keyup', (event) => keys.release(event.code))
+addEventListener('gamepaddisconnected', (event) => { if (pads.has(event.gamepad.index)) pause() })
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => document.hidden && pause())
 addEventListener('resize', () => view.resize())
 
-showTouch(matchMedia('(pointer: coarse)').matches)
-addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch') showTouch(true) }, true)
+showControls(matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys')
+addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch') showControls('touch') }, true)
+// A controller may start the game, but only a key, a click or a touch may turn the sound on.
+for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.wake())
 
 let grip: { id: number; x: number; y: number } | undefined
 view.canvas.addEventListener('pointerdown', (event) => {
@@ -270,12 +305,7 @@ picker.querySelectorAll('fieldset').forEach((fieldset, team) => {
     drawInto(canvas, kind)
     label.append(input, canvas, name)
     fieldset.append(label)
-    input.addEventListener('change', () => {
-      // Two teams of the same vegetable would look alike, so the other team swaps.
-      if (view.teams[1 - team] === kind) view.teams[1 - team] = view.teams[team]
-      view.teams[team] = kind
-      showTeams()
-    })
+    input.addEventListener('change', () => choose(team, kind))
   })
 })
 showTeams()

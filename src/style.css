@@ -19,6 +19,8 @@ kbd {
   font: inherit; font-size: 0.85em; color: var(--ink); background: var(--dim); box-shadow: 0 3px 0 #8f7482;
 }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+kbd.on-pad { display: none; }
+.face { display: inline-block; width: 18px; height: 18px; vertical-align: -2px; }
 svg { display: block; fill: currentColor; shape-rendering: crispEdges; }
 
 b { font-weight: 400; }
@@ -87,8 +89,12 @@ b { font-weight: 400; }
 .pad .shoot { grid-area: 1 / 2 / 3 / 3; width: 124px; height: 100%; font-size: 32px; color: var(--ink); background: var(--sun); border-color: var(--sun); }
 .pad .shoot.down { background: #ff8f5a; border-color: #ff8f5a; }
 
+.gamepad .help-pad { display: grid; }
+.gamepad .weapons kbd:not(.on-pad) { display: none; }
+.gamepad .weapons kbd.on-pad { display: inline-block; }
+
 /* With fingers the pads take the lower corners, the weapons go between them and the wind goes up. */
-.touch kbd, .help-touch, .touch .help-keys { display: none; }
+.touch kbd, .help-touch, .help-pad, .touch .help-keys, .gamepad .help-keys { display: none; }
 .touch .help-touch { display: grid; }
 .touch .pad { display: grid; grid-template-columns: auto auto; grid-row: 3; align-self: end; }
 .touch .pad-move { grid-column: 1; justify-self: start; }

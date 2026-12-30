@@ -1,6 +1,6 @@
 # Batalla a l'hort
 
-A turn-based artillery game in pixel art, in Catalan. Two players share one computer or tablet, and each leads a team of calçots, turnips or carrots.
+A turn-based artillery game in pixel art, in Catalan. Two players share one computer or tablet, with keys, fingers or controllers, and each leads a team of calçots, turnips or carrots.
 The rules are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. TypeScript and [PixiJS](https://pixijs.com) draw, play sound and read the keys.
 
 ## Play
@@ -12,7 +12,11 @@ npm run dev
 
 The compiled rules are in `public/sim.wasm`, so playing needs no Blood. Add `?seed=36` to the address to play a certain map.
 
+A controller joins when you press a button on it. One plays for both teams; with two, each plays for its own team.
+
 To play on a tablet in the same network, run `npm run dev -- --host` and open the `Network` address there. The buttons for fingers show up at the first touch.
+
+Every push to `main` goes live on Vercel.
 
 ## Change the rules
 
@@ -33,7 +37,7 @@ This needs Clang 16 or newer and `wasm-ld`, from lld or from Rust.
 | `src/sim.ts` | Reads the `World` struct of `sim/core.blood`. Change both together. |
 | `src/view.ts` | Draws the world and moves the camera |
 | `src/veggies.ts`, `src/scenery.ts`, `src/terrain.ts`, `src/art.ts` | The art. All of it is made in code, with the tools in `src/pix.ts`. |
-| `src/main.ts`, `src/keys.ts`, `src/sound.ts` | Loop, menus, input and sound |
+| `src/main.ts`, `src/keys.ts`, `src/pads.ts`, `src/sound.ts` | Loop, menus, input and sound |
 
 `sim/` uses whole numbers only and has no clock and no outside randomness, so the same seed and keys always give the same game. Online play can rely on that and send only the keys. Keep floats and anything that is only for show out of `sim/`.
 
