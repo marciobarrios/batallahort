@@ -1,0 +1,91 @@
+namespace sim
+
+const HASH_MASK: u64 = 0xffff_ffff
+
+/// A repeatable number from 0 to 255 for a corner of the noise grid.
+fn lattice(seed: u64, x: i32, y: i32) -> i32 {
+    let h: u64 = (x.to_u64() * 374761393 + y.to_u64() * 668265263 + seed * 2246822519) & HASH_MASK
+    h = ((h ^ (h >> 13)) * 1274126177) & HASH_MASK
+    ((h ^ (h >> 16)) & 255).to_i32()
+}
+
+/// Eases `t` out of `cell` into 0 to 256.
+fn ease(t: i32, cell: i32) -> i32 {
+    let f = t * 256 / cell
+    f * f / 256 * (768 - 2 * f) / 256
+}
+
+/// Smooth noise from 0 to 255 with bumps about `cell` pixels wide.
+fn noise(seed: u64, x: i32, y: i32, cell: i32) -> i32 {
+    let gx = x / cell
+    let gy = y / cell
+    let fx = ease(x % cell, cell)
+    let fy = ease(y % cell, cell)
+    let top = lattice(seed, gx, gy) * (256 - fx) + lattice(seed, gx + 1, gy) * fx
+    let low = lattice(seed, gx, gy + 1) * (256 - fx) + lattice(seed, gx + 1, gy + 1) * fx
+    (top / 256 * (256 - fy) + low / 256 * fy) / 256
+}
+
+/// An island: hills from three sizes of noise, bent into overhangs by a fourth.
+fn generate(mut land: [u8], seed: u64) {
+    for x in 0..MAP_W {
+        let hills = (noise(seed, x, 0, 150) - 128) * 3 / 4 + (noise(seed + 1, x, 0, 58) - 128) * 2 / 5 + (noise(seed + 2, x, 0, 17) - 128) / 24
+        let shore = max(0, 110 - min(x, MAP_W - 1 - x))
+        let surface = 232 + hills + shore * shore / 60
+        for y in 0..MAP_H {
+            let bend = (noise(seed + 3, x, y, 62) - 128) * 3 / 5
+            let solid = y > 60 && y - surface + bend > 0
+            land[(y * MAP_W + x).to_u64()] = if solid { 1u8 } else { 0u8 }
+        }
+    }
+}
+
+/// Pieces of ground and holes with fewer pixels than this are noise.
+const MIN_PIECE: u64 = 260
+
+/// Removes tiny floating pieces of ground and fills tiny holes.
+fn tidy(mut land: [u8]) {
+    let piece: Vec<i32> = []
+    for start in 0..land.len() {
+        // While this runs, 2 is added to every pixel that has been looked at.
+        if land[start] < 2 {
+            let kind = land[start]
+            piece.clear()
+            piece.push(start.to_i32())
+            land[start] = kind + 2
+            let next: u64 = 0
+            while next < piece.len() {
+                let at = piece[next]
+                next += 1
+                let x = at % MAP_W
+                for side in 0..4 {
+                    let to = if side == 0 { at - 1 } else if side == 1 { at + 1 } else if side == 2 { at - MAP_W } else { at + MAP_W }
+                    let wraps = (side == 0 && x == 0) || (side == 1 && x == MAP_W - 1)
+                    if !wraps && to >= 0 && to < MAP_W * MAP_H && land[to.to_u64()] == kind {
+                        land[to.to_u64()] = kind + 2
+                        piece.push(to)
+                    }
+                }
+            }
+            if piece.len() < MIN_PIECE {
+                for at in piece { land[at.to_u64()] = 3 - kind }
+            }
+        }
+    }
+    for i in 0..land.len() { land[i] = land[i] - 2 }
+}
+
+fn solid(land: [u8], x: i32, y: i32) -> bool {
+    x >= 0 && x < MAP_W && y >= 0 && y < MAP_H && land[(y * MAP_W + x).to_u64()] != 0
+}
+
+/// Removes a disc of ground.
+fn carve(mut land: [u8], cx: i32, cy: i32, r: i32) {
+    for y in max(0, cy - r)..min(MAP_H, cy + r + 1) {
+        for x in max(0, cx - r)..min(MAP_W, cx + r + 1) {
+            let dx = x - cx
+            let dy = y - cy
+            if dx * dx + dy * dy <= r * r + r { land[(y * MAP_W + x).to_u64()] = 0u8 }
+        }
+    }
+}

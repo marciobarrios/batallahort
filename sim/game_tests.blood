@@ -1,0 +1,114 @@
+namespace sim
+
+const MAP_SIZE: u64 = 409_600
+
+/// A world with flat ground from y = 200 down and two units that stand on it.
+fn flat() -> (World, Vec<u8>) {
+    let land: Vec<u8> = Vec.filled(MAP_SIZE, 0)
+    for i in 204_800..MAP_SIZE { land[i] = 1 }
+    let w = blank_world()
+    w.units[0] = Unit { team: 0, hp: 100, x: 300 * ONE, y: 199 * ONE, aim: 45, grounded: 1, alive: 1 }
+    w.units[1] = Unit { team: 1, hp: 100, x: 500 * ONE, y: 199 * ONE, aim: 45, grounded: 1, alive: 1 }
+    w.timer = TURN_TICKS
+    (w, land)
+}
+
+test "sine and square root are close enough" {
+    assert sin1024(0) == 0
+    assert sin1024(90) == 1024
+    assert abs(sin1024(30) - 512) <= 3
+    assert sin1024(-90) == -1024
+    assert isqrt(0) == 0
+    assert isqrt(99) == 9
+    assert isqrt(100) == 10
+}
+
+test "a blast digs a hole, hurts and throws who is near, and nobody else" {
+    let (w, land) = flat()
+    explode(mut w, mut land, 310, 199, 26, 48)
+    assert !solid(land, 310, 205)
+    assert solid(land, 310, 240)
+    assert w.units[0].hurt > 0
+    assert w.units[0].vx < 0
+    assert w.units[0].vy < 0
+    assert w.units[1].hurt == 0
+}
+
+test "a unit walks on flat ground and stops at a wall" {
+    let (w, land) = flat()
+    for y in 150..200 { land[y * 1024 + 330] = 1 }
+    for _ in 0..200 { step(mut w, mut land, IN_RIGHT) }
+    assert px(w.units[0].x) == 325
+    assert px(w.units[0].y) == 199
+}
+
+test "a jump comes back down without damage" {
+    let (w, land) = flat()
+    step(mut w, mut land, IN_JUMP)
+    assert w.units[0].grounded == 0
+    for _ in 0..60 { step(mut w, mut land, 0) }
+    assert w.units[0].grounded == 1
+    assert w.units[0].hurt == 0
+    assert px(w.units[0].x) > 330
+}
+
+test "a long fall hurts and ends the turn" {
+    let (w, land) = flat()
+    w.units[0].y = 60 * ONE
+    w.units[0].grounded = 0
+    for _ in 0..70 { step(mut w, mut land, 0) }
+    assert w.phase != PHASE_AIM
+    assert w.units[0].hurt > 0 || w.units[0].hp < 100
+}
+
+test "holding fire charges, letting go shoots, and the other team is next" {
+    let (w, land) = flat()
+    for _ in 0..40 { step(mut w, mut land, IN_FIRE) }
+    assert w.power == 40
+    step(mut w, mut land, 0)
+    assert w.phase == PHASE_FLIGHT
+    assert w.shot.kind == ROCKET
+    for _ in 0..900 { if w.team == 0 { step(mut w, mut land, 0) } }
+    assert w.team == 1
+    assert w.phase == PHASE_AIM
+}
+
+test "a grenade bounces and waits for its fuse" {
+    let (w, land) = flat()
+    w.weapon = GRENADE
+    w.fuse = 3
+    for _ in 0..30 { step(mut w, mut land, IN_FIRE) }
+    let bounced = false
+    let ticks: i32 = 0
+    step(mut w, mut land, 0)
+    while w.shot.kind != 0 {
+        for k in 0..w.event_count { if w.events[k.to_u64()].kind == EV_BOUNCE { bounced = true } }
+        step(mut w, mut land, 0)
+        ticks += 1
+    }
+    assert bounced
+    assert ticks >= 175 && ticks <= 180
+}
+
+test "the last team standing wins" {
+    let (w, land) = flat()
+    w.units[1].hp = 1
+    w.units[1].hurt = 5
+    w.phase = PHASE_SETTLE
+    for _ in 0..300 { step(mut w, mut land, 0) }
+    assert w.phase == PHASE_OVER
+    assert w.winner == 0
+}
+
+test "tidying removes specks and pinholes and keeps the rest" {
+    let (_, land) = flat()
+    for x in 100..110 { land[50 * 1024 + x] = 1 }
+    land[300 * 1024 + 100] = 0
+    for y in 60..80 { for x in 300..320 { land[y * 1024 + x] = 1 } }
+    tidy(mut land)
+    assert !solid(land, 105, 50)
+    assert solid(land, 100, 300)
+    assert solid(land, 310, 70)
+    assert solid(land, 0, 200)
+    assert !solid(land, 0, 199)
+}

@@ -1,0 +1,196 @@
+namespace sim
+
+fn alive_in(w: World, team: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..w.units.len() {
+        if w.units[i].alive != 0 && w.units[i].team == team { n += 1 }
+    }
+    n
+}
+
+/// Hands the turn to the next living unit of `team`.
+fn start_turn(mut w: World, team: i32) {
+    let from = if team == 0 { w.next_a } else { w.next_b }
+    for k in 0..UNIT_COUNT {
+        let i = (from + k) % UNIT_COUNT
+        let u = w.units[i.to_u64()]
+        if u.alive != 0 && u.team == team {
+            w.active = i
+            if team == 0 { w.next_a = (i + 1) % UNIT_COUNT } else { w.next_b = (i + 1) % UNIT_COUNT }
+            break
+        }
+    }
+    w.team = team
+    w.phase = PHASE_AIM
+    w.timer = TURN_TICKS
+    w.power = 0
+    w.wind = roll(mut w, 21) - 10
+    w.turns += 1
+    if w.turns > FLOOD_TURN { w.water = max(60, w.water - FLOOD_STEP) }
+    emit(mut w, EV_TURN, team, w.active, w.turns)
+}
+
+fn new_game(mut w: World, mut land: [u8], seed: i32) {
+    w = blank_world()
+    w.rng = max(1, abs(seed % 2147483646))
+    w.water = SEA_LEVEL
+    for _ in 0..4 { let _ = roll(mut w, 2) }
+    generate(mut land, w.rng.to_u64())
+    tidy(mut land)
+    place_units(mut w, land)
+    let team = roll(mut w, 2)
+    start_turn(mut w, team)
+}
+
+fn pressed(w: World, input: i32, bit: i32) -> bool { input & bit != 0 && w.held & bit == 0 }
+
+/// Lets the unit whose turn it is walk, jump and aim.
+fn steer(mut w: World, land: [u8], input: i32) {
+    let i = w.active.to_u64()
+    let u = w.units[i]
+    if u.alive == 0 { return }
+    if input & IN_UP != 0 { u.aim = min(88, u.aim + 1) }
+    if input & IN_DOWN != 0 { u.aim = max(-70, u.aim - 1) }
+    if u.grounded != 0 && w.power == 0 {
+        if input & IN_LEFT != 0 && input & IN_RIGHT == 0 { walk(land, mut u, -1) }
+        if input & IN_RIGHT != 0 && input & IN_LEFT == 0 { walk(land, mut u, 1) }
+        if pressed(w, input, IN_JUMP) {
+            u.vy = -860
+            u.vx = u.facing * 400
+            u.grounded = 0
+            emit(mut w, EV_JUMP, px(u.x), px(u.y), 0)
+        }
+    }
+    w.units[i] = u
+}
+
+fn handle_weapon(mut w: World, input: i32) {
+    if w.power == 0 {
+        if pressed(w, input, IN_ROCKET) { w.weapon = ROCKET }
+        if pressed(w, input, IN_GRENADE) { w.weapon = GRENADE }
+        if pressed(w, input, IN_FUSE) { w.fuse = w.fuse % 5 + 1 }
+    }
+    if w.power == 0 {
+        if pressed(w, input, IN_FIRE) { w.power = 1 }
+    } else if input & IN_FIRE != 0 && w.power < 100 {
+        w.power = min(100, w.power + 1)
+    } else {
+        fire(mut w)
+    }
+}
+
+fn all_still(w: World) -> bool {
+    for i in 0..w.units.len() {
+        if w.units[i].alive != 0 && w.units[i].grounded == 0 { return false }
+    }
+    w.shot.kind == 0
+}
+
+/// Takes the collected damage off. Returns whether there was any.
+fn apply_damage(mut w: World) -> bool {
+    let any = false
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive != 0 && u.hurt > 0 {
+            any = true
+            emit(mut w, EV_HURT, px(u.x), px(u.y), u.hurt)
+            u.hp = max(0, u.hp - u.hurt)
+            u.hurt = 0
+            w.units[i] = u
+        }
+    }
+    any
+}
+
+/// One unit without health bursts. Returns whether there was one.
+fn burst_one(mut w: World, mut land: [u8]) -> bool {
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive != 0 && u.hp <= 0 {
+            w.units[i].alive = 0
+            emit(mut w, EV_DIE, px(u.x), px(u.y), i.to_i32())
+            explode(mut w, mut land, px(u.x), px(u.y) - 5, 15, 14)
+            return true
+        }
+    }
+    false
+}
+
+fn finish_turn(mut w: World) {
+    let a = alive_in(w, 0)
+    let b = alive_in(w, 1)
+    if a > 0 && b > 0 {
+        let team = 1 - w.team
+        start_turn(mut w, team)
+        return
+    }
+    w.winner = if a > 0 { 0 } else if b > 0 { 1 } else { 2 }
+    w.phase = PHASE_OVER
+    emit(mut w, EV_OVER, w.winner, 0, 0)
+}
+
+fn step_phase(mut w: World, mut land: [u8], input: i32) {
+    let lost_control = w.units[w.active.to_u64()].alive == 0 || w.units[w.active.to_u64()].hurt > 0
+    if w.phase == PHASE_AIM {
+        w.timer -= 1
+        if w.timer <= 300 && w.timer > 0 && w.timer % 60 == 0 { emit(mut w, EV_COUNTDOWN, w.timer / 60, 0, 0) }
+        if lost_control || w.timer <= 0 {
+            w.power = 0
+            w.phase = PHASE_SETTLE
+        } else {
+            steer(mut w, land, input)
+            handle_weapon(mut w, input)
+        }
+    } else if w.phase == PHASE_FLIGHT {
+        if !lost_control { steer(mut w, land, input) }
+    } else if w.phase == PHASE_RETREAT {
+        w.timer -= 1
+        if lost_control || w.timer <= 0 { w.phase = PHASE_SETTLE } else { steer(mut w, land, input) }
+    } else if w.phase == PHASE_SETTLE {
+        w.quiet = if all_still(w) { w.quiet + 1 } else { 0 }
+        if w.quiet > 20 {
+            w.quiet = 0
+            if apply_damage(mut w) {
+                w.phase = PHASE_DAMAGE
+                w.timer = 60
+            } else if !burst_one(mut w, mut land) {
+                finish_turn(mut w)
+            }
+        }
+    } else if w.phase == PHASE_DAMAGE {
+        w.timer -= 1
+        if w.timer <= 0 { w.phase = PHASE_SETTLE }
+    }
+}
+
+fn step(mut w: World, mut land: [u8], input: i32) {
+    w.tick += 1
+    w.event_count = 0
+    for i in 0..w.units.len() { w.units[i].walking = 0 }
+    step_phase(mut w, mut land, input)
+    step_shot(mut w, mut land)
+    for i in 0..w.units.len() {
+        if w.units[i].alive != 0 { fall(mut w, land, i) }
+    }
+    w.held = input
+}
+
+/// Starts a game. `land` has one byte for each pixel of the map, and 1 is ground.
+@export("g_new")
+pub fn g_new(mut land: [u8], mut w: World, seed: i32) { new_game(mut w, mut land, seed) }
+
+/// Plays one tick, a 60th of a second. `input` is a sum of the `IN_*` bits.
+@export("g_tick")
+pub fn g_tick(mut land: [u8], mut w: World, input: i32) { step(mut w, mut land, input) }
+
+/// Keeps the exports in the module. The page never calls it.
+@export("g_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 7 {
+        let land: [u8; 1] = [0u8]
+        let w = blank_world()
+        g_new(mut land, mut w, 1)
+        g_tick(mut land, mut w, 0)
+    }
+    flag
+}

@@ -1,0 +1,164 @@
+namespace sim
+
+/// Positions and speeds are fixed point: 256 is one pixel (or one pixel per tick).
+const ONE: i32 = 256
+const MAP_W: i32 = 1024
+const MAP_H: i32 = 400
+const SEA_LEVEL: i32 = 372
+const UNIT_COUNT: i32 = 8
+const MAX_EVENTS: i32 = 24
+const FULL_HP: i32 = 100
+
+const TURN_TICKS: i32 = 2700
+const RETREAT_TICKS: i32 = 150
+/// From this turn on the water rises, so that every game ends.
+const FLOOD_TURN: i32 = 24
+const FLOOD_STEP: i32 = 9
+
+const PHASE_AIM: i32 = 0
+const PHASE_FLIGHT: i32 = 1
+const PHASE_RETREAT: i32 = 2
+const PHASE_SETTLE: i32 = 3
+const PHASE_DAMAGE: i32 = 4
+const PHASE_OVER: i32 = 5
+
+const IN_LEFT: i32 = 1
+const IN_RIGHT: i32 = 2
+const IN_UP: i32 = 4
+const IN_DOWN: i32 = 8
+const IN_JUMP: i32 = 16
+const IN_FIRE: i32 = 32
+const IN_ROCKET: i32 = 64
+const IN_GRENADE: i32 = 128
+const IN_FUSE: i32 = 256
+
+const ROCKET: i32 = 1
+const GRENADE: i32 = 2
+
+const EV_EXPLODE: i32 = 1
+const EV_FIRE: i32 = 2
+const EV_HURT: i32 = 3
+const EV_DIE: i32 = 4
+const EV_SPLASH: i32 = 5
+const EV_JUMP: i32 = 6
+const EV_LAND: i32 = 7
+const EV_TURN: i32 = 8
+const EV_BOUNCE: i32 = 9
+const EV_OVER: i32 = 10
+const EV_COUNTDOWN: i32 = 11
+
+/// `src/sim.ts` reads these structs as one row of i32, in this order. Change both together.
+@repr(C) @derive(Copy)
+pub struct Unit {
+    team: i32 = 0
+    hp: i32 = 0
+    x: i32 = 0
+    y: i32 = 0
+    vx: i32 = 0
+    vy: i32 = 0
+    facing: i32 = 1
+    aim: i32 = 0
+    grounded: i32 = 0
+    alive: i32 = 0
+    hurt: i32 = 0
+    walking: i32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct Shot {
+    kind: i32 = 0
+    x: i32 = 0
+    y: i32 = 0
+    vx: i32 = 0
+    vy: i32 = 0
+    fuse: i32 = 0
+    age: i32 = 0
+    owner: i32 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct Event {
+    kind: i32 = 0
+    x: i32 = 0
+    y: i32 = 0
+    value: i32 = 0
+}
+
+@repr(C)
+pub struct World {
+    tick: i32 = 0
+    rng: i32 = 1
+    phase: i32 = 0
+    timer: i32 = 0
+    team: i32 = 0
+    active: i32 = 0
+    wind: i32 = 0
+    weapon: i32 = 1
+    fuse: i32 = 3
+    power: i32 = 0
+    /// -1 while playing, a team, or 2 for a draw.
+    winner: i32 = -1
+    next_a: i32 = 0
+    next_b: i32 = 0
+    held: i32 = 0
+    event_count: i32 = 0
+    quiet: i32 = 0
+    turns: i32 = 0
+    water: i32 = 372
+    shot: Shot
+    units: [Unit; 8]
+    events: [Event; 24]
+}
+
+fn blank_world() -> World {
+    World { shot: Shot {}, units: [Unit {}; 8], events: [Event {}; 24] }
+}
+
+fn abs(v: i32) -> i32 { if v < 0 { 0 - v } else { v } }
+fn min(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+fn max(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+fn clamp(v: i32, low: i32, high: i32) -> i32 { max(low, min(v, high)) }
+
+/// The pixel that a fixed-point position lies in. Rounds down, also left of 0.
+fn px(v: i32) -> i32 { v >> 8 }
+
+/// Sine of whole degrees times 1024 (Bhaskara's formula), the same on every machine.
+fn sin1024(degrees: i32) -> i32 {
+    if degrees < 0 { return 0 - sin1024(0 - degrees) }
+    if degrees > 180 { return 0 - sin1024(degrees - 180) }
+    let p = degrees * (180 - degrees)
+    4096 * p / (40500 - p)
+}
+
+fn cos1024(degrees: i32) -> i32 { sin1024(degrees + 90) }
+
+fn isqrt(v: i32) -> i32 {
+    if v <= 0 { return 0 }
+    let r: i32 = 0
+    let bit: i32 = 1 << 30
+    while bit > v { bit = bit / 4 }
+    let rest = v
+    while bit != 0 {
+        if rest >= r + bit {
+            rest -= r + bit
+            r = r / 2 + bit
+        } else {
+            r = r / 2
+        }
+        bit = bit / 4
+    }
+    r
+}
+
+/// The next random number from 0 to `n - 1` (Lehmer generator, never 0 inside).
+fn roll(mut w: World, n: i32) -> i32 {
+    let next = (w.rng.to_i64() * 48271) % 2147483647
+    w.rng = next.to_i32()
+    (next / 7 % n.to_i64()).to_i32()
+}
+
+fn emit(mut w: World, kind: i32, x: i32, y: i32, value: i32) {
+    if w.event_count >= MAX_EVENTS { return }
+    w.events[w.event_count.to_u64()] = Event { kind, x, y, value }
+    w.event_count += 1
+}

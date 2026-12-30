@@ -1,0 +1,141 @@
+namespace sim
+
+const UNIT_GRAVITY: i32 = 56
+const MAX_CLIMB: i32 = 4
+const WALK_SPEED: i32 = 190
+const SAFE_LANDING: i32 = 1300
+
+/// Whether a unit whose feet are at x, y would be inside the ground.
+fn body_hits(land: [u8], x: i32, y: i32) -> bool {
+    for yy in (y - 14)..(y + 1) {
+        for xx in (x - 4)..(x + 5) {
+            if solid(land, xx, yy) { return true }
+        }
+    }
+    false
+}
+
+/// Walks one tick to the side: up small steps, down gentle slopes, off ledges.
+fn walk(land: [u8], mut u: Unit, dir: i32) {
+    u.facing = dir
+    u.walking = 1
+    let from_x = px(u.x)
+    let next = u.x + dir * WALK_SPEED
+    let to_x = px(next)
+    if to_x == from_x {
+        u.x = next
+        return
+    }
+    let y = px(u.y)
+    for up in 0..(MAX_CLIMB + 1) {
+        if !body_hits(land, to_x, y - up) {
+            u.x = next
+            let feet = y - up
+            if up == 0 {
+                for _ in 0..MAX_CLIMB {
+                    if !body_hits(land, to_x, feet + 1) { feet += 1 }
+                }
+                if !body_hits(land, to_x, feet + 1) { feet = y }
+            }
+            u.y = feet * ONE
+            return
+        }
+    }
+}
+
+/// Falls, slides through the air and lands. Hard landings hurt.
+fn fall(mut w: World, land: [u8], i: u64) {
+    let u = w.units[i]
+    if u.grounded != 0 && body_hits(land, px(u.x), px(u.y) + 1) { return }
+    u.grounded = 0
+    u.vy = min(u.vy + UNIT_GRAVITY, 2400)
+    let steps = max(abs(u.vx), abs(u.vy)) / ONE + 1
+    for _ in 0..steps {
+        let nx = u.x + u.vx / steps
+        if body_hits(land, px(nx), px(u.y)) { u.vx = 0 - u.vx / 3 } else { u.x = nx }
+        let ny = u.y + u.vy / steps
+        if !body_hits(land, px(u.x), px(ny)) {
+            u.y = ny
+        } else if u.vy < 0 {
+            u.vy = 0
+        } else {
+            while !body_hits(land, px(u.x), px(u.y) + 1) { u.y += ONE }
+            u.y = px(u.y) * ONE
+            if u.vy > SAFE_LANDING {
+                u.hurt += (u.vy - SAFE_LANDING) / 40
+                emit(mut w, EV_LAND, px(u.x), px(u.y), u.vy)
+            }
+            if abs(u.vx) > 420 {
+                u.vy = 0 - u.vy / 3
+                u.vx = u.vx * 3 / 5
+            } else {
+                u.vx = 0
+                u.vy = 0
+                u.grounded = 1
+            }
+            break
+        }
+    }
+    if px(u.y) > w.water + 6 || px(u.y) > MAP_H + 20 {
+        u.alive = 0
+        u.hp = 0
+        u.hurt = 0
+        emit(mut w, EV_SPLASH, px(u.x), w.water, i.to_i32())
+    }
+    w.units[i] = u
+}
+
+/// Hurts and throws everyone near a blast, and digs its crater.
+fn explode(mut w: World, mut land: [u8], x: i32, y: i32, r: i32, damage: i32) {
+    carve(mut land, x, y, r)
+    emit(mut w, EV_EXPLODE, x, y, r)
+    let reach = r + 12
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive != 0 {
+            let dx = px(u.x) - x
+            let dy = px(u.y) - 8 - y
+            if abs(dx) < reach && abs(dy) < reach {
+                let d = isqrt(dx * dx + dy * dy)
+                if d < reach {
+                    let near = min(256, (reach - d) * 320 / reach)
+                    u.hurt += max(1, damage * near / 256)
+                    let push = near * 6
+                    let side = if d == 0 { 0 } else { dx * push / d }
+                    let lift = if d == 0 { 0 - push } else { dy * push / d }
+                    u.vx = clamp(u.vx + side, -2000, 2000)
+                    u.vy = clamp(u.vy + lift - push / 3, -2000, 2000)
+                    u.grounded = 0
+                    w.units[i] = u
+                }
+            }
+        }
+    }
+}
+
+/// Puts the teams on the ground, taking turns from left to right.
+fn place_units(mut w: World, land: [u8]) {
+    let slot = (MAP_W - 200) / UNIT_COUNT
+    let first = roll(mut w, 2)
+    for i in 0..UNIT_COUNT {
+        let best_x = 100 + i * slot + slot / 2
+        let best_y: i32 = 40
+        let found = false
+        for _ in 0..40 {
+            if !found {
+                let x = 100 + i * slot + 8 + roll(mut w, slot - 16)
+                let y: i32 = 40
+                while y < SEA_LEVEL - 16 && !body_hits(land, x, y + 1) { y += 1 }
+                if y < SEA_LEVEL - 16 {
+                    found = true
+                    best_x = x
+                    best_y = y
+                }
+            }
+        }
+        w.units[i.to_u64()] = Unit {
+            team: (i + first) % 2, hp: FULL_HP, x: best_x * ONE + 128, y: best_y * ONE
+            facing: if best_x < MAP_W / 2 { 1 } else { -1 }, aim: 30, grounded: if found { 1 } else { 0 }, alive: 1
+        }
+    }
+}

@@ -1,0 +1,10 @@
+/// The rules of the game: no clock, no files, no floats. The page calls the `g_*` exports.
+Package {
+    name: "sim"
+    src: "."
+    entry: "sim.root"
+    deps: []
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["g_*"] }
+}

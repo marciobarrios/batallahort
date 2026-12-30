@@ -1,0 +1,120 @@
+namespace sim
+
+const SHOT_GRAVITY: i32 = 40
+const ROCKET_RADIUS: i32 = 26
+const ROCKET_DAMAGE: i32 = 48
+const GRENADE_RADIUS: i32 = 30
+const GRENADE_DAMAGE: i32 = 52
+/// A rocket passes through whoever fired it for this many ticks.
+const OWNER_SAFE: i32 = 14
+
+fn fire(mut w: World) {
+    let u = w.units[w.active.to_u64()]
+    let speed = 300 + w.power * 23
+    w.shot = Shot {
+        kind: w.weapon, x: u.x, y: u.y - 9 * ONE
+        vx: cos1024(u.aim) * speed / 1024 * u.facing, vy: 0 - sin1024(u.aim) * speed / 1024
+        fuse: w.fuse * 60, age: 0, owner: w.active
+    }
+    emit(mut w, EV_FIRE, px(u.x), px(u.y) - 9, w.weapon)
+    w.power = 0
+    w.phase = PHASE_FLIGHT
+}
+
+fn hits_unit(w: World, s: Shot) -> bool {
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        let own = i.to_i32() == s.owner && s.age < OWNER_SAFE
+        if u.alive != 0 && !own {
+            let dx = px(s.x) - px(u.x)
+            let dy = px(s.y) - px(u.y)
+            if abs(dx) <= 8 && dy >= -19 && dy <= 1 { return true }
+        }
+    }
+    false
+}
+
+/// Turns the speed of a grenade around where the ground pushes back.
+fn bounce(land: [u8], mut s: Shot) {
+    let nx: i32 = 0
+    let ny: i32 = 0
+    for row in 0..9 {
+        for col in 0..9 {
+            let dx = col.to_i32() - 4
+            let dy = row.to_i32() - 4
+            if solid(land, px(s.x) + dx, px(s.y) + dy) {
+                nx -= dx
+                ny -= dy
+            }
+        }
+    }
+    let size = nx * nx + ny * ny
+    if size == 0 {
+        s.vx = 0 - s.vx / 2
+        s.vy = 0 - s.vy / 2
+    } else {
+        let into = s.vx * nx + s.vy * ny
+        if into < 0 {
+            s.vx -= (into.to_i64() * 2 * nx.to_i64() / size.to_i64()).to_i32()
+            s.vy -= (into.to_i64() * 2 * ny.to_i64() / size.to_i64()).to_i32()
+        }
+        s.vx = s.vx * 9 / 16
+        s.vy = s.vy * 9 / 16
+    }
+    if abs(s.vx) + abs(s.vy) < 90 {
+        s.vx = 0
+        s.vy = 0
+    }
+}
+
+fn end_flight(mut w: World) {
+    w.shot.kind = 0
+    if w.phase == PHASE_FLIGHT {
+        w.phase = PHASE_RETREAT
+        w.timer = RETREAT_TICKS
+    }
+}
+
+fn step_shot(mut w: World, mut land: [u8]) {
+    let s = w.shot
+    if s.kind == 0 { return }
+    s.age += 1
+    s.vy = clamp(s.vy + SHOT_GRAVITY, -2800, 2800)
+    if s.kind == ROCKET { s.vx = clamp(s.vx + w.wind, -2800, 2800) }
+    let blast = false
+    if s.kind == GRENADE {
+        s.fuse -= 1
+        if s.fuse <= 0 { blast = true }
+    }
+    let steps = max(abs(s.vx), abs(s.vy)) / ONE + 1
+    for _ in 0..steps {
+        if blast { break }
+        let old_x = s.x
+        let old_y = s.y
+        s.x += s.vx / steps
+        s.y += s.vy / steps
+        let ground = solid(land, px(s.x), px(s.y))
+        if s.kind == ROCKET {
+            if ground || hits_unit(w, s) { blast = true }
+        } else if ground {
+            s.x = old_x
+            s.y = old_y
+            let hard = abs(s.vx) + abs(s.vy) > 300
+            bounce(land, mut s)
+            if hard { emit(mut w, EV_BOUNCE, px(s.x), px(s.y), 0) }
+            break
+        }
+    }
+    w.shot = s
+    if blast {
+        let r = if s.kind == ROCKET { ROCKET_RADIUS } else { GRENADE_RADIUS }
+        let damage = if s.kind == ROCKET { ROCKET_DAMAGE } else { GRENADE_DAMAGE }
+        explode(mut w, mut land, px(s.x), px(s.y), r, damage)
+        end_flight(mut w)
+    } else if px(s.y) > w.water + 4 {
+        emit(mut w, EV_SPLASH, px(s.x), w.water, -1)
+        end_flight(mut w)
+    } else if px(s.x) < -200 || px(s.x) > MAP_W + 200 {
+        end_flight(mut w)
+    }
+}
