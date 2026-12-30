@@ -3,11 +3,20 @@ import './style.css'
 import { drawWeapon } from './art.ts'
 import { Keys } from './keys.ts'
 import { type Press, Pads, START } from './pads.ts'
-import { Ev, type GameEvent, Input, Phase, Sim } from './sim.ts'
+import { Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
 import { Sound } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
 import { VEGGIE_COLOR, View } from './view.ts'
 
+/** In the order of the weapons of sim/. */
+const WEAPONS = [
+  { name: 'Cogombre', tip: 'vola i explota', bit: Input.Rocket },
+  { name: 'Magrana', tip: 'rebota fins que s’acaba la metxa', bit: Input.Grenade },
+  { name: 'Carbassa', tip: 'roda fins que troba algú', bit: Input.Pumpkin },
+  { name: 'Regadora', tip: 'empeny i no fa mal', bit: Input.Water },
+  { name: 'Talp', tip: 'excava cap on apuntes', bit: Input.Mole },
+  { name: 'Mongetera', tip: 'llança-la i gronxa’t', bit: Input.Rope },
+]
 const TICK_MS = 1000 / 60
 /** In the order of the kinds in veggies.ts. */
 const VEGGIES = [
@@ -37,13 +46,32 @@ const muteButton = find<HTMLButtonElement>('#mute')
 const pauseButton = find<HTMLButtonElement>('#pause')
 const padButtons = document.querySelectorAll<HTMLButtonElement>('[data-key]')
 const bars = [0, 1].map((team) => find<HTMLElement>(`.team-${team} .bar i`))
-const weaponButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-weapon]')]
 
 const { instance } = await WebAssembly.instantiateStreaming(fetch(`${import.meta.env.BASE_URL}sim.wasm`))
 const sim = new Sim(instance)
 const view = await View.create(find('#stage'))
 const keys = new Keys()
 const pads = new Pads()
+
+const weaponButtons = WEAPONS.map(({ name, bit }, i) => {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.dataset.weapon = String(i + 1)
+  button.setAttribute('aria-label', name)
+  const canvas = document.createElement('canvas')
+  canvas.width = 27
+  canvas.height = 18
+  const ctx = canvas.getContext('2d')
+  if (ctx) drawWeapon(ctx, i + 1)
+  const label = document.createElement('span')
+  label.textContent = name
+  const key = document.createElement('kbd')
+  key.textContent = String(i + 1)
+  button.append(canvas, label, key)
+  button.addEventListener('click', () => keys.tap(bit))
+  fuseButton.before(button)
+  return button
+})
 const sound = new Sound()
 
 let state: 'title' | 'playing' | 'paused' | 'over' = 'title'
@@ -136,10 +164,19 @@ function onPad({ player, bits }: Press) {
   if (player === undefined) find<HTMLElement>(`input[name="team-${team}"]:checked`).focus()
 }
 
+function fireSound(weapon: number) {
+  if (weapon === Weapon.Rope) sound.throwVine()
+  else if (weapon === Weapon.Water) sound.water()
+  else if (weapon === Weapon.Pumpkin || weapon === Weapon.Mole) sound.roll()
+  else sound.fire()
+}
+
 function react(events: GameEvent[]) {
   for (const { kind, x, y, value } of events) {
     if (kind === Ev.Explode) sound.explode(value)
-    else if (kind === Ev.Fire) sound.fire()
+    else if (kind === Ev.Fire) fireSound(value)
+    else if (kind === Ev.Hook) sound.hook()
+    else if (kind === Ev.Dig) { if (sim.head.tick % 6 === 0) sound.dig() }
     else if (kind === Ev.Hurt) sound.hurt()
     else if (kind === Ev.Die) {
       sound.pop()
@@ -162,10 +199,13 @@ function react(events: GameEvent[]) {
 }
 
 function tick() {
+  const before = sim.head
   sim.tick(keys.take() | pads.take(sim.head.team))
   const events = sim.events
   react(events)
   view.tick(sim, events)
+  const { weapon, turns } = sim.head
+  if (weapon !== before.weapon && turns === before.turns) say(`${WEAPONS[weapon - 1].name}: ${WEAPONS[weapon - 1].tip}`)
   if (overIn > 0 && --overIn === 0) {
     const { winner } = sim.head
     openMenu('over', winner === 2 ? 'Empat: no queda ningú a l’hort.' : `Guanyen ${VEGGIES[view.teams[winner]].all}!`, 'Una altra partida')
@@ -183,8 +223,8 @@ function drawHud() {
   })
   gauge.style.width = `${Math.abs(head.wind) * 5}%`
   gauge.classList.toggle('left', head.wind < 0)
-  for (const button of weaponButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.weapon) === head.weapon))
-  fuseButton.hidden = head.weapon !== 2
+  weaponButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i + 1 === head.weapon)))
+  fuseButton.hidden = head.weapon !== Weapon.Grenade
   fuseSeconds.textContent = String(head.fuse)
   banner.classList.toggle('shown', performance.now() < bannerUntil)
 }
@@ -260,12 +300,6 @@ pauseButton.addEventListener('click', pause)
 // A long press must not open the menu of the browser.
 addEventListener('contextmenu', (event) => event.preventDefault())
 
-const bitFor: Record<string, number> = { 1: Input.Rocket, 2: Input.Grenade }
-for (const button of weaponButtons) {
-  const ctx = find<HTMLCanvasElement>(`[data-weapon="${button.dataset.weapon}"] canvas`).getContext('2d')
-  if (ctx) drawWeapon(ctx, Number(button.dataset.weapon))
-  button.addEventListener('click', () => keys.tap(bitFor[button.dataset.weapon ?? '']))
-}
 fuseButton.addEventListener('click', () => keys.tap(Input.Fuse))
 // The buttons are for the mouse. Without this they would take the space bar away from the game.
 hud.addEventListener('pointerdown', (event) => event.preventDefault())

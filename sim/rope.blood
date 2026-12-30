@@ -1,0 +1,159 @@
+namespace sim
+
+const ROPE_REACH: i32 = 76_800
+const ROPE_SHORTEST: i32 = 5_120
+const CLIMB_SPEED: i32 = 420
+const HOOK_PIXELS: i32 = 18
+const SWING_PUSH: i32 = 26
+const SWING_GRAVITY: i32 = 48
+const SWING_LIMIT: i32 = 2000
+/// The hands are this far above the feet.
+const HANDS: i32 = 2_560
+
+fn throw_rope(mut w: World) {
+    let u = w.units[w.active.to_u64()]
+    w.rope = ROPE_THROWN
+    w.bend_count = 1
+    w.bends[0] = Bend { x: u.x, y: u.y - HANDS, side: 0 }
+    w.hook_vx = cos1024(u.aim) * u.facing / 4
+    w.hook_vy = 0 - sin1024(u.aim) / 4
+    emit(mut w, EV_FIRE, px(u.x), px(u.y - HANDS), ROPE)
+}
+
+fn drop_rope(mut w: World) {
+    w.rope = ROPE_NONE
+    w.bend_count = 0
+}
+
+/// How many pixels one can go from a towards b before the ground is in the way, or -1.
+/// The last pixels do not count, because b may lie on the ground.
+fn blocked_after(land: [u8], ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
+    let n = max(abs(bx - ax), abs(by - ay)) / ONE
+    for i in 1..max(1, n - 4) {
+        if solid(land, px(ax + (bx - ax) / n * i), px(ay + (by - ay) / n * i)) { return i - 1 }
+    }
+    -1
+}
+
+fn fly_hook(mut w: World, land: [u8]) {
+    let u = w.units[w.active.to_u64()]
+    for _ in 0..HOOK_PIXELS {
+        w.bends[0].x += w.hook_vx
+        w.bends[0].y += w.hook_vy
+        let hook = w.bends[0]
+        let length = distance(hook.x, hook.y, u.x, u.y - HANDS)
+        if length > ROPE_REACH {
+            drop_rope(mut w)
+            return
+        }
+        if solid(land, px(hook.x), px(hook.y)) {
+            w.rope = ROPE_HELD
+            w.rope_len = max(length, ROPE_SHORTEST)
+            w.units[w.active.to_u64()].grounded = 0
+            emit(mut w, EV_HOOK, px(hook.x), px(hook.y), 0)
+            return
+        }
+    }
+}
+
+/// The length of rope that lies between bends.
+fn wound(w: World) -> i32 {
+    let sum: i32 = 0
+    for i in 1..max(1, w.bend_count) {
+        let a = w.bends[(i - 1).to_u64()]
+        let b = w.bends[i.to_u64()]
+        sum += distance(a.x, a.y, b.x, b.y)
+    }
+    sum
+}
+
+/// Bends the rope around a corner that it met, or straightens it when it has swung back.
+fn bend_rope(mut w: World, land: [u8], from_x: i32, from_y: i32) {
+    let u = w.units[w.active.to_u64()]
+    let hx = u.x
+    let hy = u.y - HANDS
+    let last = w.bends[(w.bend_count - 1).to_u64()]
+    let free = blocked_after(land, hx, hy, last.x, last.y)
+    if free >= 0 {
+        if w.bend_count >= MAX_BENDS { return }
+        let n = max(abs(last.x - hx), abs(last.y - hy)) / ONE
+        let x = hx + (last.x - hx) / n * free
+        let y = hy + (last.y - hy) / n * free
+        let turn = cross(from_x - last.x, from_y - last.y, hx - last.x, hy - last.y)
+        w.bends[w.bend_count.to_u64()] = Bend { x, y, side: if turn < 0 { -1 } else { 1 } }
+        w.bend_count += 1
+        w.rope_len = max(ONE, distance(x, y, hx, hy))
+    } else if w.bend_count > 1 {
+        let below = w.bends[(w.bend_count - 2).to_u64()]
+        let turn = cross(last.x - below.x, last.y - below.y, hx - last.x, hy - last.y)
+        let back = if last.side > 0 { turn < 0 } else { turn > 0 }
+        if back && blocked_after(land, hx, hy, below.x, below.y) < 0 {
+            w.bend_count -= 1
+            w.rope_len += distance(last.x, last.y, below.x, below.y)
+        }
+    }
+}
+
+/// Hangs on the rope for one tick: swings, climbs and bounces off walls.
+fn swing(mut w: World, land: [u8], input: i32) {
+    let i = w.active.to_u64()
+    let u = w.units[i]
+    let from_x = u.x
+    let from_y = u.y - HANDS
+    let hold = w.bends[(w.bend_count - 1).to_u64()]
+    let push: i32 = 0
+    if input & IN_LEFT != 0 { push -= 1 }
+    if input & IN_RIGHT != 0 { push += 1 }
+    if push != 0 { u.facing = push }
+    if input & IN_UP != 0 { w.rope_len = max(ROPE_SHORTEST, w.rope_len - CLIMB_SPEED) }
+    if input & IN_DOWN != 0 && w.rope_len + wound(w) < ROPE_REACH { w.rope_len += CLIMB_SPEED }
+
+    u.grounded = 0
+    let to_x = u.x + u.vx + push * SWING_PUSH
+    let to_y = from_y + u.vy + SWING_GRAVITY
+    let d = distance(to_x, to_y, hold.x, hold.y)
+    if d > w.rope_len {
+        to_x = hold.x + ((to_x - hold.x).to_i64() * w.rope_len.to_i64() / d.to_i64()).to_i32()
+        to_y = hold.y + ((to_y - hold.y).to_i64() * w.rope_len.to_i64() / d.to_i64()).to_i32()
+    }
+    u.vx = clamp(to_x - from_x, 0 - SWING_LIMIT, SWING_LIMIT)
+    u.vy = clamp(to_y - from_y, 0 - SWING_LIMIT, SWING_LIMIT)
+    let steps = max(abs(u.vx), abs(u.vy)) / ONE + 1
+    for _ in 0..steps {
+        let nx = u.x + u.vx / steps
+        if body_hits(land, px(nx), px(u.y)) { u.vx = 0 - u.vx / 2 } else { u.x = nx }
+        let ny = u.y + u.vy / steps
+        if body_hits(land, px(u.x), px(ny)) { u.vy = 0 - u.vy / 2 } else { u.y = ny }
+    }
+    w.units[i] = u
+    // Where the ground holds the unit back, the rope gives way instead of pulling harder and harder.
+    let now = distance(u.x, u.y - HANDS, hold.x, hold.y)
+    if now > w.rope_len + 3 * ONE { w.rope_len = now }
+    bend_rope(mut w, land, from_x, from_y)
+    sink(mut w, i)
+}
+
+/// Whether the ground that the hook holds on to is still there.
+fn hook_holds(w: World, land: [u8]) -> bool {
+    for row in 0..3 {
+        for col in 0..3 {
+            if solid(land, px(w.bends[0].x) + col.to_i32() - 1, px(w.bends[0].y) + row.to_i32() - 1) { return true }
+        }
+    }
+    false
+}
+
+fn step_rope(mut w: World, land: [u8], input: i32) {
+    if w.rope == ROPE_NONE { return }
+    let u = w.units[w.active.to_u64()]
+    let playing = w.phase == PHASE_AIM || w.phase == PHASE_RETREAT
+    if !playing || u.alive == 0 || u.hurt > 0 {
+        drop_rope(mut w)
+    } else if w.rope == ROPE_THROWN {
+        fly_hook(mut w, land)
+    } else if hook_holds(w, land) {
+        swing(mut w, land, input)
+    } else {
+        drop_rope(mut w)
+    }
+}

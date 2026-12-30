@@ -5,17 +5,44 @@ const ROCKET_RADIUS: i32 = 26
 const ROCKET_DAMAGE: i32 = 48
 const GRENADE_RADIUS: i32 = 30
 const GRENADE_DAMAGE: i32 = 52
+const PUMPKIN_RADIUS: i32 = 32
+const PUMPKIN_DAMAGE: i32 = 50
+const PUMPKIN_FUSE: i32 = 270
+const PUMPKIN_SIZE: i32 = 5
+const MOLE_RADIUS: i32 = 24
+const MOLE_DAMAGE: i32 = 40
+const MOLE_FUSE: i32 = 140
+const MOLE_SPEED: i32 = 400
+const TUNNEL: i32 = 8
+const WATER_TICKS: i32 = 80
+const WATER_REACH: i32 = 150
+
 /// A rocket passes through whoever fired it for this many ticks.
 const OWNER_SAFE: i32 = 14
 
 fn fire(mut w: World) {
     let u = w.units[w.active.to_u64()]
     let speed = 300 + w.power * 23
-    w.shot = Shot {
+    let shot = Shot {
         kind: w.weapon, x: u.x, y: u.y - 9 * ONE
         vx: cos1024(u.aim) * speed / 1024 * u.facing, vy: 0 - sin1024(u.aim) * speed / 1024
         fuse: w.fuse * 60, age: 0, owner: w.active
     }
+    if w.weapon == PUMPKIN {
+        shot.y = u.y - (PUMPKIN_SIZE + 1) * ONE
+        shot.vx = u.facing * 460
+        shot.vy = 0
+        shot.fuse = PUMPKIN_FUSE
+    } else if w.weapon == MOLE {
+        shot.dig_x = cos1024(u.aim) * MOLE_SPEED / 1024 * u.facing
+        shot.dig_y = 0 - sin1024(u.aim) * MOLE_SPEED / 1024
+        shot.vx = shot.dig_x
+        shot.vy = shot.dig_y
+        shot.fuse = MOLE_FUSE
+    } else if w.weapon == WATER {
+        shot.fuse = WATER_TICKS
+    }
+    w.shot = shot
     emit(mut w, EV_FIRE, px(u.x), px(u.y) - 9, w.weapon)
     w.power = 0
     w.phase = PHASE_FLIGHT
@@ -24,7 +51,7 @@ fn fire(mut w: World) {
 fn hits_unit(w: World, s: Shot) -> bool {
     for i in 0..w.units.len() {
         let u = w.units[i]
-        let own = i.to_i32() == s.owner && s.age < OWNER_SAFE
+        let own = i.to_i32() == s.owner && (s.age < OWNER_SAFE || s.kind == MOLE || s.kind == PUMPKIN)
         if u.alive != 0 && !own {
             let dx = px(s.x) - px(u.x)
             let dy = px(s.y) - px(u.y)
@@ -67,6 +94,92 @@ fn bounce(land: [u8], mut s: Shot) {
     }
 }
 
+/// Whether there is ground in a disc.
+fn disc_hits(land: [u8], x: i32, y: i32, r: i32) -> bool {
+    for yy in (y - r)..(y + r + 1) {
+        for xx in (x - r)..(x + r + 1) {
+            let dx = xx - x
+            let dy = yy - y
+            if dx * dx + dy * dy <= r * r + r && solid(land, xx, yy) { return true }
+        }
+    }
+    false
+}
+
+/// Rolls a pumpkin: faster downhill, slower uphill, and back from walls.
+fn roll_pumpkin(land: [u8], mut s: Shot) {
+    let falling = max(1, s.vy / ONE + 1)
+    for _ in 0..falling {
+        if disc_hits(land, px(s.x), px(s.y) + 1, PUMPKIN_SIZE) {
+            s.vy = 0
+            break
+        }
+        s.y += min(ONE, s.vy)
+    }
+    let dir = if s.vx < 0 { -1 } else { 1 }
+    let steps = abs(s.vx) / ONE + 1
+    for _ in 0..steps {
+        let to = s.x + s.vx / steps
+        let up: i32 = 0
+        while up < 5 && disc_hits(land, px(to), px(s.y) - up, PUMPKIN_SIZE) { up += 1 }
+        if up == 5 {
+            s.vx = 0 - s.vx * 2 / 3
+            return
+        }
+        s.x = to
+        if up > 0 {
+            s.y -= up * ONE
+            s.vx -= dir * up * 12
+        } else if s.vy == 0 && !disc_hits(land, px(s.x), px(s.y) + 1, PUMPKIN_SIZE) {
+            s.vx = clamp(s.vx + dir * 26, -1100, 1100)
+        }
+    }
+}
+
+/// Digs a tunnel while there is ground around the mole, and falls while there is none.
+fn move_mole(mut w: World, mut land: [u8], mut s: Shot) {
+    if disc_hits(land, px(s.x), px(s.y), TUNNEL + 2) {
+        s.vx = s.dig_x
+        s.vy = s.dig_y
+        s.x += s.vx
+        s.y += s.vy
+        carve(mut land, px(s.x), px(s.y), TUNNEL)
+        emit(mut w, EV_DIG, px(s.x), px(s.y), TUNNEL)
+    } else {
+        s.x += s.vx
+        s.y += min(s.vy, TUNNEL * ONE)
+    }
+}
+
+/// Pushes everyone in front of the watering can. Water does not hurt, but cliffs and the sea do.
+fn spray(mut w: World, land: [u8]) {
+    let from = w.units[w.shot.owner.to_u64()]
+    let x = from.x
+    let y = from.y - 9 * ONE
+    w.shot.x = x
+    w.shot.y = y
+    let dir_x = cos1024(from.aim) * from.facing
+    let dir_y = 0 - sin1024(from.aim)
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive != 0 && i.to_i32() != w.shot.owner {
+            let dx = px(u.x) - px(x)
+            let dy = px(u.y) - 8 - px(y)
+            if abs(dx) <= WATER_REACH && abs(dy) <= WATER_REACH {
+                let along = (dx * dir_x + dy * dir_y) / 1024
+                let beside = abs(dx * dir_y - dy * dir_x) / 1024
+                if along > 0 && along < WATER_REACH && beside < 9 + along / 8 && blocked_after(land, x, y, u.x, u.y - 8 * ONE) < 0 {
+                    u.vx = clamp(u.vx + dir_x * 90 / 1024, -1000, 1000)
+                    u.vy = clamp(u.vy + dir_y * 90 / 1024, -1000, 1000)
+                    if u.grounded != 0 { u.vy = min(u.vy, -330) }
+                    u.grounded = 0
+                    w.units[i] = u
+                }
+            }
+        }
+    }
+}
+
 fn end_flight(mut w: World) {
     w.shot.kind = 0
     if w.phase == PHASE_FLIGHT {
@@ -76,17 +189,31 @@ fn end_flight(mut w: World) {
 }
 
 fn step_shot(mut w: World, mut land: [u8]) {
+    if w.shot.kind == 0 { return }
+    if w.shot.kind == WATER {
+        w.shot.age += 1
+        w.shot.fuse -= 1
+        if w.shot.fuse <= 0 || w.units[w.shot.owner.to_u64()].alive == 0 { end_flight(mut w) } else { spray(mut w, land) }
+        return
+    }
     let s = w.shot
-    if s.kind == 0 { return }
     s.age += 1
     s.vy = clamp(s.vy + SHOT_GRAVITY, -2800, 2800)
     if s.kind == ROCKET { s.vx = clamp(s.vx + w.wind, -2800, 2800) }
     let blast = false
-    if s.kind == GRENADE {
+    if s.kind != ROCKET {
         s.fuse -= 1
         if s.fuse <= 0 { blast = true }
     }
-    let steps = max(abs(s.vx), abs(s.vy)) / ONE + 1
+    if s.kind == PUMPKIN && !blast {
+        roll_pumpkin(land, mut s)
+        blast = hits_unit(w, s)
+    }
+    if s.kind == MOLE && !blast {
+        move_mole(mut w, mut land, mut s)
+        blast = hits_unit(w, s)
+    }
+    let steps = if s.kind == ROCKET || s.kind == GRENADE { max(abs(s.vx), abs(s.vy)) / ONE + 1 } else { 0 }
     for _ in 0..steps {
         if blast { break }
         let old_x = s.x
@@ -107,8 +234,15 @@ fn step_shot(mut w: World, mut land: [u8]) {
     }
     w.shot = s
     if blast {
-        let r = if s.kind == ROCKET { ROCKET_RADIUS } else { GRENADE_RADIUS }
-        let damage = if s.kind == ROCKET { ROCKET_DAMAGE } else { GRENADE_DAMAGE }
+        let (r, damage) = if s.kind == ROCKET {
+            (ROCKET_RADIUS, ROCKET_DAMAGE)
+        } else if s.kind == GRENADE {
+            (GRENADE_RADIUS, GRENADE_DAMAGE)
+        } else if s.kind == PUMPKIN {
+            (PUMPKIN_RADIUS, PUMPKIN_DAMAGE)
+        } else {
+            (MOLE_RADIUS, MOLE_DAMAGE)
+        }
         explode(mut w, mut land, px(s.x), px(s.y), r, damage)
         end_flight(mut w)
     } else if px(s.y) > w.water + 4 {

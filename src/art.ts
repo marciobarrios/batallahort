@@ -1,6 +1,7 @@
 // Weapons, signs, numbers and blasts. All pictures are made in code: there are no image files.
 import type { Texture } from 'pixi.js'
 import { dither, hash, makeCanvas, Pix, type Ramp, tone, toTexture } from './pix.ts'
+import { wateringCan } from './scenery.ts'
 import { LEAF } from './veggies.ts'
 
 const INK = 0x2a1a2e
@@ -41,6 +42,43 @@ function launcher() {
   return pix.outline()
 }
 
+/** A small round pumpkin, whose ribs show that it rolls. */
+function pumpkin() {
+  const pix = new Pix(15, 15).ball(7, 7, 5.4, 5.4, [0xa9441f, 0xd9662a, 0xf28e35, 0xffba5a])
+  for (const dx of [-3, 0, 3]) for (let y = -4; y <= 4; y++) if (dx * dx + y * y < 22) pix.set(7 + dx + (dx ? Math.sign(dx) * (Math.abs(y) < 3 ? 1 : 0) : 0), 7 + y, 0xc2531f)
+  pix.rect(6, 1, 2, 2, LEAF[1]).set(8, 1, LEAF[3])
+  return pix.outline()
+}
+
+/** A mole with a miner's helmet. It looks to the right. */
+function mole() {
+  const FUR: Ramp = [0x3d3146, 0x57465c, 0x786378, 0x9c8596]
+  const pix = new Pix(21, 16).ball(8.5, 9, 6.4, 4.8, FUR).ball(14, 10, 2.8, 2.6, FUR)
+  pix.ball(17, 10, 1.3, 1.3, [0xd8627e, 0xf592a8])
+  for (const x of [6, 12]) pix.rect(x, 13, 4, 1, 0xf5a9a0).set(x + 4, 13, 0xfff0e0)
+  pix.rect(13, 8, 1, 2, 0x1d1426).ball(10, 5, 4, 3, [0xd08a2c, 0xf2b53c, 0xffdf72]).rect(5, 6, 11, 1, 0xd08a2c)
+  pix.rect(13, 3, 2, 2, 0xfffbe6)
+  return pix.outline()
+}
+
+/** A coil of bean vine. */
+function vine() {
+  const pix = new Pix(17, 17)
+  for (let i = 0; i < 60; i++) {
+    const angle = (i / 60) * Math.PI * 4.4
+    const r = 6 - i * 0.055
+    pix.rect(Math.round(8 + Math.cos(angle) * r), Math.round(8 + Math.sin(angle) * r), 1, 1, LEAF[i % 5 === 0 ? 4 : 2])
+  }
+  pix.ball(13, 4, 2, 1.4, LEAF).ball(3, 12, 2, 1.4, LEAF).ball(8, 8, 1.4, 1.4, [0xd98ac0, 0xffd9ee])
+  return pix.outline()
+}
+
+const vineLeaf = () => new Pix(5, 4).rows(['.hh..', 'hhlm.', '.lmmm', '..mm.'], { h: LEAF[4], l: LEAF[3], m: LEAF[2] })
+const vineFlower = () => new Pix(9, 9).ball(4, 4, 2.6, 2.6, [0xb8609f, 0xe58cc4, 0xffd9ee]).rect(4, 4, 1, 1, 0xffe37a).outline()
+
+/** In the order of the weapons of sim/. */
+const WEAPONS = [cucumber, pomegranate, pumpkin, wateringCan, mole, vine]
+
 const MARKER = ['yyyyyyyyyyy', 'yyyyyyyyyyo', '.yyyyyyyyo.', '..yyyyyyo..', '...yyyyo...', '....yyo....', '.....o.....']
 const CROSSHAIR = ['.....w.....', '.....w.....', '...........', '...........', '...........', 'ww...w...ww', '...........', '...........', '...........', '.....w.....', '.....w.....']
 
@@ -49,14 +87,15 @@ function framed(rows: string[]) {
 }
 
 export function drawWeapon(ctx: CanvasRenderingContext2D, weapon: number) {
-  if (weapon === 1) cucumber().drawTo(ctx, 0, 3)
-  else pomegranate().drawTo(ctx, 3, 0)
+  const pix = WEAPONS[weapon - 1]()
+  pix.drawTo(ctx, (ctx.canvas.width - pix.width) >> 1, (ctx.canvas.height - pix.height) >> 1)
 }
 
 export const weaponTextures = () => ({
   launcher: launcher().texture(),
-  cucumber: cucumber().texture(),
-  pomegranate: pomegranate().texture(),
+  weapons: WEAPONS.map((draw) => draw().texture()),
+  vineLeaf: vineLeaf().texture(),
+  vineFlower: vineFlower().texture(),
   marker: framed(MARKER).texture(),
   crosshair: framed(CROSSHAIR).texture(),
 })

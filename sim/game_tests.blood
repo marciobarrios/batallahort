@@ -1,11 +1,12 @@
 namespace sim
 
-const MAP_SIZE: u64 = 409_600
+const ROW: u64 = 1600
+const MAP_SIZE: u64 = 960_000
 
 /// A world with flat ground from y = 200 down and two units that stand on it.
 fn flat() -> (World, Vec<u8>) {
     let land: Vec<u8> = Vec.filled(MAP_SIZE, 0)
-    for i in 204_800..MAP_SIZE { land[i] = 1 }
+    for i in 200 * ROW..MAP_SIZE { land[i] = 1 }
     let w = blank_world()
     w.units[0] = Unit { team: 0, hp: 100, x: 300 * ONE, y: 199 * ONE, aim: 45, grounded: 1, alive: 1 }
     w.units[1] = Unit { team: 1, hp: 100, x: 500 * ONE, y: 199 * ONE, aim: 45, grounded: 1, alive: 1 }
@@ -36,7 +37,7 @@ test "a blast digs a hole, hurts and throws who is near, and nobody else" {
 
 test "a unit walks on flat ground and stops at a wall" {
     let (w, land) = flat()
-    for y in 150..200 { land[y * 1024 + 330] = 1 }
+    for y in 150..200 { land[y * ROW + 330] = 1 }
     for _ in 0..200 { step(mut w, mut land, IN_RIGHT) }
     assert px(w.units[0].x) == 325
     assert px(w.units[0].y) == 199
@@ -102,13 +103,132 @@ test "the last team standing wins" {
 
 test "tidying removes specks and pinholes and keeps the rest" {
     let (_, land) = flat()
-    for x in 100..110 { land[50 * 1024 + x] = 1 }
-    land[300 * 1024 + 100] = 0
-    for y in 60..80 { for x in 300..320 { land[y * 1024 + x] = 1 } }
+    for x in 100..110 { land[50 * ROW + x] = 1 }
+    land[300 * ROW + 100] = 0
+    for y in 60..80 { for x in 300..320 { land[y * ROW + x] = 1 } }
+    for y in 60..70 { for x in 500..510 { land[y * ROW + x] = 1 } }
+    for y in 62..68 { for x in 502..508 { land[y * ROW + x] = 0 } }
     tidy(mut land)
     assert !solid(land, 105, 50)
+    assert !solid(land, 500, 60)
+    assert !solid(land, 505, 65)
     assert solid(land, 100, 300)
     assert solid(land, 310, 70)
     assert solid(land, 0, 200)
     assert !solid(land, 0, 199)
+}
+
+/// Fills a block of ground.
+fn block(mut land: Vec<u8>, left: u64, top: u64, right: u64, bottom: u64) {
+    for y in top..bottom { for x in left..right { land[y * ROW + x] = 1 } }
+}
+
+/// Holds `input` for some ticks.
+fn hold(mut w: World, mut land: Vec<u8>, input: i32, ticks: i32) {
+    for _ in 0..ticks { step(mut w, mut land, input) }
+}
+
+test "the rope holds, swings, climbs and lets go without ending the turn" {
+    let (w, land) = flat()
+    block(mut land, 250, 60, 460, 80)
+    w.weapon = ROPE
+    w.units[0].aim = 70
+    step(mut w, mut land, IN_FIRE)
+    hold(mut w, mut land, 0, 20)
+    assert w.rope == ROPE_HELD
+    hold(mut w, mut land, IN_UP, 40)
+    assert px(w.units[0].y) < 170
+    let left = w.units[0].x
+    let right = w.units[0].x
+    for t in 0..240 {
+        step(mut w, mut land, if w.units[0].vx < 0 { IN_LEFT } else { IN_RIGHT })
+        left = min(left, w.units[0].x)
+        right = max(right, w.units[0].x)
+        let hook = w.bends[(w.bend_count - 1).to_u64()]
+        assert distance(hook.x, hook.y, w.units[0].x, w.units[0].y - HANDS) <= w.rope_len + 4 * ONE
+    }
+    assert px(right) - px(left) > 50
+    step(mut w, mut land, IN_JUMP)
+    assert w.rope == ROPE_NONE
+    assert w.phase == PHASE_AIM
+}
+
+test "the rope misses when there is nothing in reach" {
+    let (w, land) = flat()
+    w.weapon = ROPE
+    w.units[0].aim = 80
+    step(mut w, mut land, IN_FIRE)
+    hold(mut w, mut land, 0, 30)
+    assert w.rope == ROPE_NONE
+    assert w.phase == PHASE_AIM
+}
+
+test "the rope bends around a corner and straightens again" {
+    let (w, land) = flat()
+    block(mut land, 290, 40, 310, 60)
+    block(mut land, 310, 96, 330, 108)
+    w.units[0].y = 150 * ONE
+    w.units[0].grounded = 0
+    w.rope = ROPE_HELD
+    w.bend_count = 1
+    w.bends[0] = Bend { x: 300 * ONE, y: 59 * ONE, side: 0 }
+    w.rope_len = 81 * ONE
+    let most: i32 = 0
+    for _ in 0..90 {
+        step(mut w, mut land, IN_RIGHT)
+        most = max(most, w.bend_count)
+    }
+    assert most == 2
+    for _ in 0..200 { if w.bend_count > 1 { step(mut w, mut land, IN_LEFT) } }
+    assert w.bend_count == 1
+    assert abs(w.rope_len - 81 * ONE) < 6 * ONE
+}
+
+test "a pumpkin rolls to the next unit and explodes" {
+    let (w, land) = flat()
+    w.weapon = PUMPKIN
+    step(mut w, mut land, IN_FIRE)
+    assert w.phase == PHASE_FLIGHT
+    for _ in 0..320 { if w.shot.kind != 0 { step(mut w, mut land, 0) } }
+    assert w.units[1].hurt > 0
+    assert w.units[0].hurt == 0
+}
+
+test "a second press sets a pumpkin off early" {
+    let (w, land) = flat()
+    w.weapon = PUMPKIN
+    step(mut w, mut land, IN_FIRE)
+    hold(mut w, mut land, 0, 60)
+    assert w.shot.kind == PUMPKIN
+    step(mut w, mut land, IN_FIRE)
+    assert w.shot.kind == 0
+    assert w.units[1].hurt == 0
+}
+
+test "water pushes and does not hurt" {
+    let (w, land) = flat()
+    w.weapon = WATER
+    w.units[0].aim = 0
+    w.units[1].x = 350 * ONE
+    step(mut w, mut land, IN_FIRE)
+    hold(mut w, mut land, 0, 200)
+    assert px(w.units[1].x) > 400
+    assert w.units[1].hurt == 0
+    assert w.units[1].hp == 100
+    assert w.units[1].grounded == 1
+}
+
+test "a mole digs a tunnel where it was aimed" {
+    let (w, land) = flat()
+    w.weapon = MOLE
+    w.units[0].aim = -40
+    step(mut w, mut land, IN_FIRE)
+    hold(mut w, mut land, 0, 60)
+    assert w.shot.kind == MOLE
+    let x = px(w.shot.x)
+    let y = px(w.shot.y)
+    assert x > 350 && y > 230
+    assert !solid(land, x - 20, y - 17)
+    assert solid(land, x + 20, y - 17)
+    assert solid(land, x - 20, y + 17)
 }

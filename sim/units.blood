@@ -43,6 +43,16 @@ fn walk(land: [u8], mut u: Unit, dir: i32) {
     }
 }
 
+/// Takes a unit that is under water out of the game.
+fn sink(mut w: World, i: u64) {
+    let u = w.units[i]
+    if px(u.y) <= w.water + 6 && px(u.y) <= MAP_H + 20 { return }
+    w.units[i].alive = 0
+    w.units[i].hp = 0
+    w.units[i].hurt = 0
+    emit(mut w, EV_SPLASH, px(u.x), w.water, i.to_i32())
+}
+
 /// Falls, slides through the air and lands. Hard landings hurt.
 fn fall(mut w: World, land: [u8], i: u64) {
     let u = w.units[i]
@@ -76,13 +86,8 @@ fn fall(mut w: World, land: [u8], i: u64) {
             break
         }
     }
-    if px(u.y) > w.water + 6 || px(u.y) > MAP_H + 20 {
-        u.alive = 0
-        u.hp = 0
-        u.hurt = 0
-        emit(mut w, EV_SPLASH, px(u.x), w.water, i.to_i32())
-    }
     w.units[i] = u
+    sink(mut w, i)
 }
 
 /// Hurts and throws everyone near a blast, and digs its crater.

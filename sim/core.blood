@@ -2,10 +2,11 @@ namespace sim
 
 /// Positions and speeds are fixed point: 256 is one pixel (or one pixel per tick).
 const ONE: i32 = 256
-const MAP_W: i32 = 1024
-const MAP_H: i32 = 400
-const SEA_LEVEL: i32 = 372
+const MAP_W: i32 = 1600
+const MAP_H: i32 = 600
+const SEA_LEVEL: i32 = 564
 const UNIT_COUNT: i32 = 8
+const MAX_BENDS: i32 = 12
 const MAX_EVENTS: i32 = 24
 const FULL_HP: i32 = 100
 
@@ -13,7 +14,7 @@ const TURN_TICKS: i32 = 2700
 const RETREAT_TICKS: i32 = 150
 /// From this turn on the water rises, so that every game ends.
 const FLOOD_TURN: i32 = 24
-const FLOOD_STEP: i32 = 9
+const FLOOD_STEP: i32 = 14
 
 const PHASE_AIM: i32 = 0
 const PHASE_FLIGHT: i32 = 1
@@ -31,9 +32,25 @@ const IN_FIRE: i32 = 32
 const IN_ROCKET: i32 = 64
 const IN_GRENADE: i32 = 128
 const IN_FUSE: i32 = 256
+const IN_PUMPKIN: i32 = 512
+const IN_WATER: i32 = 1024
+const IN_MOLE: i32 = 2048
+const IN_ROPE: i32 = 4096
+const IN_NEXT: i32 = 8192
+const IN_BACK: i32 = 16384
 
 const ROCKET: i32 = 1
 const GRENADE: i32 = 2
+const PUMPKIN: i32 = 3
+const WATER: i32 = 4
+const MOLE: i32 = 5
+/// A tool: it does not end the turn.
+const ROPE: i32 = 6
+const WEAPON_COUNT: i32 = 6
+
+const ROPE_NONE: i32 = 0
+const ROPE_THROWN: i32 = 1
+const ROPE_HELD: i32 = 2
 
 const EV_EXPLODE: i32 = 1
 const EV_FIRE: i32 = 2
@@ -46,6 +63,8 @@ const EV_TURN: i32 = 8
 const EV_BOUNCE: i32 = 9
 const EV_OVER: i32 = 10
 const EV_COUNTDOWN: i32 = 11
+const EV_HOOK: i32 = 12
+const EV_DIG: i32 = 13
 
 /// `src/sim.ts` reads these structs as one row of i32, in this order. Change both together.
 @repr(C) @derive(Copy)
@@ -74,6 +93,18 @@ pub struct Shot {
     fuse: i32 = 0
     age: i32 = 0
     owner: i32 = 0
+    /// Where a mole digs, as speed.
+    dig_x: i32 = 0
+    dig_y: i32 = 0
+}
+
+/// Where the rope is fixed (the first one) or bends around a corner.
+@repr(C) @derive(Copy)
+pub struct Bend {
+    x: i32 = 0
+    y: i32 = 0
+    /// The way the unit swung when the rope met the corner: 1 or -1.
+    side: i32 = 0
 }
 
 @repr(C) @derive(Copy)
@@ -104,14 +135,21 @@ pub struct World {
     event_count: i32 = 0
     quiet: i32 = 0
     turns: i32 = 0
-    water: i32 = 372
+    water: i32 = 564
+    rope: i32 = 0
+    bend_count: i32 = 0
+    /// Length from the last bend to the unit.
+    rope_len: i32 = 0
+    hook_vx: i32 = 0
+    hook_vy: i32 = 0
     shot: Shot
     units: [Unit; 8]
     events: [Event; 24]
+    bends: [Bend; 12]
 }
 
 fn blank_world() -> World {
-    World { shot: Shot {}, units: [Unit {}; 8], events: [Event {}; 24] }
+    World { shot: Shot {}, units: [Unit {}; 8], events: [Event {}; 24], bends: [Bend {}; 12] }
 }
 
 fn abs(v: i32) -> i32 { if v < 0 { 0 - v } else { v } }
@@ -149,6 +187,24 @@ fn isqrt(v: i32) -> i32 {
     }
     r
 }
+
+/// The distance between two points. Positions are too large to square in 32 bits.
+fn distance(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
+    let dx = (ax - bx).to_i64()
+    let dy = (ay - by).to_i64()
+    let v = dx * dx + dy * dy
+    if v == 0 { return 0 }
+    let r: i64 = 1 << 20
+    loop {
+        let next = (r + v / r) / 2
+        if next >= r { break }
+        r = next
+    }
+    r.to_i32()
+}
+
+/// Positive when b lies clockwise from a on the screen.
+fn cross(ax: i32, ay: i32, bx: i32, by: i32) -> i64 { ax.to_i64() * by.to_i64() - ay.to_i64() * bx.to_i64() }
 
 /// The next random number from 0 to `n - 1` (Lehmer generator, never 0 inside).
 fn roll(mut w: World, n: i32) -> i32 {

@@ -10,7 +10,7 @@ npm install
 npm run dev
 ```
 
-The compiled rules are in `public/sim.wasm`, so playing needs no Blood. Add `?seed=36` to the address to play a certain map.
+The compiled rules are in `public/sim.wasm`, so playing needs no Blood. Add `?seed=36` to the address to play a certain map. The map also decides the landscape: sunset at Montserrat, morning in the Pyrenees, the coast or night.
 
 A controller joins when you press a button on it. One plays for both teams; with two, each plays for its own team.
 
@@ -33,7 +33,7 @@ This needs Clang 16 or newer and `wasm-ld`, from lld or from Rust.
 
 | Path | What is in it |
 |---|---|
-| `sim/` | Everything that decides the game: map, walking, shots, damage, turns |
+| `sim/` | Everything that decides the game: map, walking, rope, shots, damage, turns |
 | `src/sim.ts` | Reads the `World` struct of `sim/core.blood`. Change both together. |
 | `src/view.ts` | Draws the world and moves the camera |
 | `src/veggies.ts`, `src/scenery.ts`, `src/terrain.ts`, `src/art.ts` | The art. All of it is made in code, with the tools in `src/pix.ts`. |

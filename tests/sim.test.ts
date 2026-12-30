@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { MAP_H, MAP_W, Phase, Sim } from '../src/sim.ts'
+import { MAP_H, MAP_W, Phase, SEA_LEVEL, Sim } from '../src/sim.ts'
 
 const wasm = new WebAssembly.Module(readFileSync(new URL('../public/sim.wasm', import.meta.url)))
 const load = () => new Sim(new WebAssembly.Instance(wasm, {}))
@@ -15,8 +15,8 @@ function masher(seed: number) {
   return () => {
     if (left-- <= 0) {
       state = (state * 48271) % 2147483647
-      input = state % 512
-      left = (state >> 9) % 50
+      input = state % 32768
+      left = (state >> 15) % 50
     }
     return input
   }
@@ -35,7 +35,7 @@ test('the struct in Blood and its reader agree', () => {
   const sim = load()
   sim.newGame(5)
   const { head, units, events } = sim
-  assert.equal(head.water, 372)
+  assert.equal(head.water, SEA_LEVEL)
   assert.equal(head.fuse, 3)
   assert.equal(head.winner, -1)
   assert.equal(head.turns, 1)

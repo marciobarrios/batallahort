@@ -72,6 +72,18 @@ export class Pix {
     return this
   }
 
+  /** Changes every color. */
+  map(paint: (color: number) => number) {
+    const known = new Map<number, number>()
+    this.data.forEach((color, i) => {
+      if (color === EMPTY) return
+      let next = known.get(color)
+      if (next === undefined) known.set(color, (next = paint(color)))
+      this.data[i] = next
+    })
+    return this
+  }
+
   /** A round thing, lit from the upper left. */
   ball(cx: number, cy: number, rx: number, ry: number, ramp: Ramp) {
     for (let y = Math.floor(cy - ry); y <= cy + ry; y++)

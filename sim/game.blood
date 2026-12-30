@@ -24,6 +24,7 @@ fn start_turn(mut w: World, team: i32) {
     w.phase = PHASE_AIM
     w.timer = TURN_TICKS
     w.power = 0
+    if w.weapon == ROPE { w.weapon = ROCKET }
     w.wind = roll(mut w, 21) - 10
     w.turns += 1
     if w.turns > FLOOD_TURN { w.water = max(60, w.water - FLOOD_STEP) }
@@ -38,6 +39,8 @@ fn new_game(mut w: World, mut land: [u8], seed: i32) {
     generate(mut land, w.rng.to_u64())
     tidy(mut land)
     place_units(mut w, land)
+    add_islands(mut land, w.rng.to_u64())
+    tidy(mut land)
     let team = roll(mut w, 2)
     start_turn(mut w, team)
 }
@@ -48,7 +51,7 @@ fn pressed(w: World, input: i32, bit: i32) -> bool { input & bit != 0 && w.held 
 fn steer(mut w: World, land: [u8], input: i32) {
     let i = w.active.to_u64()
     let u = w.units[i]
-    if u.alive == 0 { return }
+    if u.alive == 0 || w.rope == ROPE_HELD { return }
     if input & IN_UP != 0 { u.aim = min(88, u.aim + 1) }
     if input & IN_DOWN != 0 { u.aim = max(-70, u.aim - 1) }
     if u.grounded != 0 && w.power == 0 {
@@ -64,14 +67,35 @@ fn steer(mut w: World, land: [u8], input: i32) {
     w.units[i] = u
 }
 
-fn handle_weapon(mut w: World, input: i32) {
-    if w.power == 0 {
-        if pressed(w, input, IN_ROCKET) { w.weapon = ROCKET }
-        if pressed(w, input, IN_GRENADE) { w.weapon = GRENADE }
-        if pressed(w, input, IN_FUSE) { w.fuse = w.fuse % 5 + 1 }
+fn choose_weapon(mut w: World, input: i32) {
+    if pressed(w, input, IN_ROCKET) { w.weapon = ROCKET }
+    if pressed(w, input, IN_GRENADE) { w.weapon = GRENADE }
+    if pressed(w, input, IN_PUMPKIN) { w.weapon = PUMPKIN }
+    if pressed(w, input, IN_WATER) { w.weapon = WATER }
+    if pressed(w, input, IN_MOLE) { w.weapon = MOLE }
+    if pressed(w, input, IN_ROPE) { w.weapon = ROPE }
+    if pressed(w, input, IN_NEXT) { w.weapon = w.weapon % WEAPON_COUNT + 1 }
+    if pressed(w, input, IN_BACK) { w.weapon = (w.weapon + WEAPON_COUNT - 2) % WEAPON_COUNT + 1 }
+    if pressed(w, input, IN_FUSE) { w.fuse = w.fuse % 5 + 1 }
+}
+
+/// Throws the rope and lets go of it. Returns whether the rope is in use, which keeps the hands busy.
+fn handle_rope(mut w: World, input: i32) -> bool {
+    if w.rope == ROPE_NONE {
+        if w.weapon != ROPE || !pressed(w, input, IN_FIRE) { return false }
+        throw_rope(mut w)
+    } else if w.rope == ROPE_HELD && (pressed(w, input, IN_FIRE) || pressed(w, input, IN_JUMP)) {
+        drop_rope(mut w)
     }
+    true
+}
+
+fn handle_weapon(mut w: World, input: i32) {
+    if handle_rope(mut w, input) { return }
     if w.power == 0 {
-        if pressed(w, input, IN_FIRE) { w.power = 1 }
+        choose_weapon(mut w, input)
+        if w.weapon == ROPE || !pressed(w, input, IN_FIRE) { return }
+        if w.weapon == ROCKET || w.weapon == GRENADE { w.power = 1 } else { fire(mut w) }
     } else if input & IN_FIRE != 0 && w.power < 100 {
         w.power = min(100, w.power + 1)
     } else {
@@ -143,9 +167,16 @@ fn step_phase(mut w: World, mut land: [u8], input: i32) {
         }
     } else if w.phase == PHASE_FLIGHT {
         if !lost_control { steer(mut w, land, input) }
+        // A second press sets off what crawls and rolls.
+        if (w.shot.kind == PUMPKIN || w.shot.kind == MOLE) && w.shot.age > 10 && pressed(w, input, IN_FIRE) { w.shot.fuse = 0 }
     } else if w.phase == PHASE_RETREAT {
         w.timer -= 1
-        if lost_control || w.timer <= 0 { w.phase = PHASE_SETTLE } else { steer(mut w, land, input) }
+        if lost_control || w.timer <= 0 {
+            w.phase = PHASE_SETTLE
+        } else {
+            steer(mut w, land, input)
+            if !handle_rope(mut w, input) && pressed(w, input, IN_ROPE) { w.weapon = ROPE }
+        }
     } else if w.phase == PHASE_SETTLE {
         w.quiet = if all_still(w) { w.quiet + 1 } else { 0 }
         if w.quiet > 20 {
@@ -169,8 +200,10 @@ fn step(mut w: World, mut land: [u8], input: i32) {
     for i in 0..w.units.len() { w.units[i].walking = 0 }
     step_phase(mut w, mut land, input)
     step_shot(mut w, mut land)
+    step_rope(mut w, land, input)
     for i in 0..w.units.len() {
-        if w.units[i].alive != 0 { fall(mut w, land, i) }
+        let hangs = w.rope == ROPE_HELD && i == w.active.to_u64()
+        if w.units[i].alive != 0 && !hangs { fall(mut w, land, i) }
     }
     w.held = input
 }

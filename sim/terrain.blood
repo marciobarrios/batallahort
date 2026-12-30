@@ -26,16 +26,38 @@ fn noise(seed: u64, x: i32, y: i32, cell: i32) -> i32 {
     (top / 256 * (256 - fy) + low / 256 * fy) / 256
 }
 
-/// An island: hills from three sizes of noise, bent into overhangs by a fourth.
+/// An island: hills from three sizes of noise, bent into overhangs by a fourth, with winding caves inside.
 fn generate(mut land: [u8], seed: u64) {
     for x in 0..MAP_W {
-        let hills = (noise(seed, x, 0, 150) - 128) * 3 / 4 + (noise(seed + 1, x, 0, 58) - 128) * 2 / 5 + (noise(seed + 2, x, 0, 17) - 128) / 24
-        let shore = max(0, 110 - min(x, MAP_W - 1 - x))
-        let surface = 232 + hills + shore * shore / 60
+        let hills = (noise(seed, x, 0, 230) - 128) * 5 / 4 + (noise(seed + 1, x, 0, 84) - 128) * 4 / 7 + (noise(seed + 2, x, 0, 17) - 128) / 24
+        let shore = max(0, 150 - min(x, MAP_W - 1 - x))
+        let surface = min(330 + hills, 500) + shore * shore / 60
         for y in 0..MAP_H {
-            let bend = (noise(seed + 3, x, y, 62) - 128) * 3 / 5
-            let solid = y > 60 && y - surface + bend > 0
+            let bend = (noise(seed + 3, x, y, 74) - 128) * 3 / 4
+            let depth = y - surface + bend
+            let cave = depth > 46 && abs(noise(seed + 6, x, y * 3 / 2, 120) - 128) < min(min(17, (depth - 46) / 3), min((SEA_LEVEL - 30 - y) / 2, (noise(seed + 7, x, y, 170) - 116) / 2))
+            let solid = y > 60 && depth > 0 && !cave
             land[(y * MAP_W + x).to_u64()] = if solid { 1u8 } else { 0u8 }
+        }
+    }
+}
+
+/// Small floating islands to hang a rope on. They come after the units, so that nobody starts up there.
+/// They keep away from hills and cliffs, which leaves room for whoever stands there.
+fn add_islands(mut land: [u8], seed: u64) {
+    let tops: Vec<i32> = []
+    for x in 0..MAP_W {
+        let top: i32 = 0
+        while top < MAP_H && !solid(land, x, top) { top += 1 }
+        tops.push(top)
+    }
+    for x in 0..MAP_W {
+        let top = MAP_H
+        for near in max(0, x - 26)..min(MAP_W, x + 27) { top = min(top, tops[near.to_u64()]) }
+        let middle = 150 + (noise(seed + 4, x, 0, 130) - 128) / 2
+        let shore = max(0, 130 - min(x, MAP_W - 1 - x))
+        for y in 40..max(40, top - 40) {
+            if noise(seed + 5, x, y * 2, 64) > 160 + abs(y - middle) * 3 / 2 + shore * 3 { land[(y * MAP_W + x).to_u64()] = 1u8 }
         }
     }
 }
@@ -43,13 +65,19 @@ fn generate(mut land: [u8], seed: u64) {
 /// Pieces of ground and holes with fewer pixels than this are noise.
 const MIN_PIECE: u64 = 260
 
-/// Removes tiny floating pieces of ground and fills tiny holes.
+/// Removes tiny floating pieces of ground, and then fills tiny holes. In one go, a small ring would
+/// leave its inside behind.
 fn tidy(mut land: [u8]) {
+    drop_small(mut land, 1)
+    drop_small(mut land, 0)
+}
+
+/// Turns pieces of `kind` that are too small into the other kind.
+fn drop_small(mut land: [u8], kind: u8) {
     let piece: Vec<i32> = []
     for start in 0..land.len() {
-        // While this runs, 2 is added to every pixel that has been looked at.
-        if land[start] < 2 {
-            let kind = land[start]
+        // While this runs, 2 is added to every pixel of a piece that has been looked at.
+        if land[start] == kind {
             piece.clear()
             piece.push(start.to_i32())
             land[start] = kind + 2
@@ -68,11 +96,11 @@ fn tidy(mut land: [u8]) {
                 }
             }
             if piece.len() < MIN_PIECE {
-                for at in piece { land[at.to_u64()] = 3 - kind }
+                for at in piece { land[at.to_u64()] = 1 - kind }
             }
         }
     }
-    for i in 0..land.len() { land[i] = land[i] - 2 }
+    for i in 0..land.len() { if land[i] > 1 { land[i] = land[i] - 2 } }
 }
 
 fn solid(land: [u8], x: i32, y: i32) -> bool {

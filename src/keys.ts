@@ -6,6 +6,8 @@ const KEYS: Record<string, number> = {
   ArrowUp: Input.Up, KeyW: Input.Up, ArrowDown: Input.Down, KeyS: Input.Down,
   Enter: Input.Jump, NumpadEnter: Input.Jump, Space: Input.Fire,
   Digit1: Input.Rocket, Numpad1: Input.Rocket, Digit2: Input.Grenade, Numpad2: Input.Grenade, KeyF: Input.Fuse,
+  Digit3: Input.Pumpkin, Numpad3: Input.Pumpkin, Digit4: Input.Water, Numpad4: Input.Water,
+  Digit5: Input.Mole, Numpad5: Input.Mole, Digit6: Input.Rope, Numpad6: Input.Rope, KeyQ: Input.Back, KeyE: Input.Next,
 }
 
 export class Keys {

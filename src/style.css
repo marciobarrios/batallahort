@@ -61,15 +61,18 @@ b { font-weight: 400; }
   background: var(--ink); opacity: 0; transform: translateY(-8px); transition: opacity 160ms, transform 160ms ease-out;
 }
 .banner.shown { opacity: 1; transform: none; }
-.weapons { grid-column: 1 / 3; display: flex; flex-wrap: wrap; gap: 8px; }
+.weapons { grid-area: 3 / 1 / 4 / -1; margin-right: 190px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .weapons button {
   display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 12px; pointer-events: auto;
   color: var(--paper); background: var(--ink); border: 3px solid var(--ink);
 }
 .weapons button:hover { border-color: #6b4f6e; }
 .weapons button[aria-pressed='true'] { border-color: var(--sun); }
-.weapons canvas { width: 36px; height: 30px; }
-.wind { justify-self: end; align-self: end; display: grid; gap: 4px; width: 180px; padding: 6px 10px 10px; background: var(--ink); }
+.weapons canvas { width: 54px; height: 36px; margin: 0 -4px; }
+.weapons button:not([aria-pressed='true'], .fuse) span { display: none; }
+.weapons .next { order: 1; }
+.weapons .fuse { order: 2; }
+.wind { grid-area: 3 / 3; justify-self: end; align-self: end; display: grid; gap: 4px; width: 180px; padding: 6px 10px 10px; background: var(--ink); }
 .gauge { position: relative; height: 12px; background: #4b3547; }
 .gauge::after { content: ''; position: absolute; left: calc(50% - 1px); inset-block: -3px; width: 2px; background: var(--paper); }
 .gauge i { position: absolute; left: 50%; height: 100%; background: repeating-linear-gradient(90deg, #79c7d9 0 6px, #4f9fc0 6px 9px); }
@@ -96,12 +99,14 @@ b { font-weight: 400; }
 /* With fingers the pads take the lower corners, the weapons go between them and the wind goes up. */
 .touch kbd, .help-touch, .help-pad, .touch .help-keys, .gamepad .help-keys { display: none; }
 .touch .help-touch { display: grid; }
+.touch #hud { --side: 210px; grid-template-columns: minmax(var(--side), 1fr) auto minmax(var(--side), 1fr); }
 .touch .pad { display: grid; grid-template-columns: auto auto; grid-row: 3; align-self: end; }
 .touch .pad-move { grid-column: 1; justify-self: start; }
 .touch .pad-aim { grid-column: 3; justify-self: end; }
-.touch .weapons { grid-area: 3 / 2; align-self: end; justify-content: center; }
-.touch .weapons button { min-height: 56px; }
-.touch .wind { position: absolute; top: 96px; right: max(16px, env(safe-area-inset-right)); }
+.touch .weapons { grid-area: 3 / 2; margin: 0; gap: 6px; align-self: end; justify-content: center; }
+.touch .weapons button { min-height: 56px; padding-inline: 6px; }
+.touch .weapons button:not(.fuse) span { display: none; }
+.touch .wind { position: absolute; grid-area: auto; align-self: start; top: 96px; right: max(16px, env(safe-area-inset-right)); }
 
 #menu {
   width: min(660px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px 28px; border: 0; overflow: auto;
@@ -128,48 +133,51 @@ fieldset input { position: absolute; opacity: 0; pointer-events: none; }
 #play:active { transform: translateY(5px); box-shadow: none; }
 :focus-visible { outline: 3px solid var(--paper); outline-offset: 4px; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 24px 0 0; text-align: left; font-size: 23px; }
-dl div { display: grid; grid-template-columns: 78px 1fr; gap: 12px; align-items: baseline; }
+dl div { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: baseline; }
 dl .wide { grid-column: 1 / -1; }
 dt { text-align: right; }
 dd { margin: 0; color: var(--dim); }
 
 @media (max-width: 1000px) {
-  .touch .weapons span:not(.fuse span) { display: none; }
+  .touch .banner { margin-top: 72px; }
 }
 @media (max-width: 760px) {
   :root { font-size: 20px; }
   #hud { gap: 8px; }
   .clock { font-size: 34px; }
   .team canvas { display: none; }
-  .middle button { width: 44px; height: 44px; }
-  #picker, dl { grid-template-columns: 1fr; }
-  .touch #hud { grid-template-rows: auto 1fr auto auto; }
-  .touch .weapons { grid-area: 3 / 1 / 4 / -1; }
-  .touch .pad { grid-row: 4; }
-  .touch .pad-move { grid-column: 1 / 3; }
-  .touch .pad-aim { grid-column: 2 / 4; }
-  .touch .wind { top: 76px; right: 50%; translate: 50% 0; }
-  .touch .banner { margin-top: 72px; }
-}
-@media (max-width: 480px) {
   .team .bar { min-width: 0; }
   .team-0 { grid-template-columns: 0 1fr; gap: 2px 0; }
   .team-1 { grid-template-columns: 1fr 0; gap: 2px 0; }
   .team b { grid-column: 1 / -1; }
   .team .bar { grid-column: 1 / -1; grid-row: 2; }
+  .middle button { width: 44px; height: 44px; }
+  #picker, dl { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  .touch #hud { --side: 0px; grid-template-rows: auto 1fr auto auto; }
+  .touch .weapons { grid-area: 3 / 1 / 4 / -1; }
+  .touch .pad { grid-row: 4; }
+  .touch .pad-move { grid-column: 1 / 3; }
+  .touch .pad-aim { grid-column: 2 / 4; }
+  .touch .wind { top: 76px; right: 50%; translate: 50% 0; }
+}
+@media (max-width: 480px) {
   .clock { min-width: 1.8em; }
   .middle { gap: 4px; }
+  .touch .weapons button:not(.fuse) { padding-inline: 0; }
   .touch .pad { gap: 8px; }
   .touch .pad button { width: 64px; height: 64px; }
   .touch .pad .jump { width: 100%; height: 56px; }
   .touch .pad .shoot { width: 104px; height: 100%; font-size: 26px; }
 }
 @media (max-height: 480px) {
+  .touch #hud { --side: 174px; }
   .touch .pad button { width: 60px; height: 60px; }
   .touch .pad .jump { width: 100%; height: 48px; }
   .touch .pad .shoot { width: 104px; height: 100%; font-size: 26px; }
   .touch .wind { top: 84px; width: 140px; }
-  .banner { margin-top: 0; font-size: 28px; }
+  .banner, .touch .banner { margin-top: 0; font-size: clamp(20px, 3.2vw, 28px); }
   #menu { padding: 12px 24px; }
   h1 { font-size: 40px; }
   #menu p { margin: 4px 0; }

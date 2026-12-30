@@ -24,6 +24,11 @@ export class Sound {
     this.#burst(0.22, 2400, 300, 0.25)
     this.#tone('square', 210, 70, 0.16, 0.08)
   }
+  throwVine() { this.#tone('triangle', 300, 900, 0.14, 0.12) }
+  hook() { this.#tone('square', 620, 310, 0.07, 0.07) }
+  dig() { this.#burst(0.09, 380, 120, 0.2) }
+  roll() { this.#tone('triangle', 170, 90, 0.2, 0.25) }
+  water() { this.#burst(1.3, 5200, 1800, 0.14) }
   jump() { this.#tone('square', 240, 520, 0.12, 0.05) }
   land() { this.#burst(0.1, 500, 120, 0.25) }
   bounce() { this.#tone('triangle', 420, 210, 0.07, 0.18) }

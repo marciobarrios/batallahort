@@ -2,12 +2,12 @@
 import { Input } from './sim.ts'
 
 /** Not a bit of sim/: the start button is for the page. */
-export const START = 1 << 12
+export const START = 1 << 20
 
 // Buttons of the "standard" layout, which goes by place, so it is the same for every brand.
 const BUTTONS: [number, number][] = [
   [0, Input.Jump], [1, Input.Fire], [2, Input.Fire], [7, Input.Fire], [3, Input.Fuse],
-  [4, Input.Rocket], [5, Input.Grenade], [9, START],
+  [4, Input.Back], [5, Input.Next], [9, START],
   [12, Input.Up], [13, Input.Down], [14, Input.Left], [15, Input.Right],
 ]
 const TILT = 0.5

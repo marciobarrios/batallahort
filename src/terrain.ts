@@ -23,6 +23,9 @@ const BURIED: Pix[] = [
 const NOTHING = 0
 const TURF = 1
 const EARTH = 2
+/** Roots and ivy that hang from overhangs. */
+const HANGING = 3
+const LONGEST_ROOT = 18
 
 export class Terrain {
   readonly texture: Texture
@@ -32,6 +35,7 @@ export class Terrain {
   /** The color of each pixel while it is there, and what it belongs to. Blades of grass are above the ground. */
   readonly #paint = new Uint32Array(MAP_W * MAP_H)
   readonly #kind = new Uint8Array(MAP_W * MAP_H)
+  #stale = false
 
   constructor() {
     const { canvas, ctx } = makeCanvas(MAP_W, MAP_H)
@@ -58,17 +62,25 @@ export class Terrain {
     }
     this.#bury(land)
     this.#blades(land)
+    this.#roots(land)
     this.#repaint(land, 0, 0, MAP_W, MAP_H)
   }
 
   crater(land: Uint8Array, x: number, y: number, r: number) {
-    this.#repaint(land, x - r - 4, y - r - 12, x + r + 5, y + r + 5)
+    this.#repaint(land, x - r - 4, y - r - 12, x + r + 5, y + r + LONGEST_ROOT + 3)
+  }
+
+  /** Hands the changes since the last picture to the graphics card, all at once. */
+  flush() {
+    if (this.#stale) this.texture.source.update()
+    this.#stale = false
   }
 
   /** Color of the ground at a place, for the crumbs that fly off it. */
   colorAt(x: number, y: number) {
-    const c = this.#paint[clamp(y, 0, MAP_H - 1) * MAP_W + clamp(x, 0, MAP_W - 1)]
-    return c ? ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255) : SOIL[1]
+    const at = clamp(y, 0, MAP_H - 1) * MAP_W + clamp(x, 0, MAP_W - 1)
+    const c = this.#paint[at]
+    return this.#kind[at] ? ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255) : SOIL[1]
   }
 
   #put(at: number, color: number, kind: number) {
@@ -77,7 +89,7 @@ export class Terrain {
   }
 
   #soil(x: number, y: number, below: number) {
-    const level = clamp((y - 150) / 62 + 1.5 * (noise(x, y * 1.6, 44) - 0.5) + 0.5, 0, SOIL.length - 1.01)
+    const level = clamp((y - 190) / 130 + 2.1 * (noise(x, y * 1.8, 64) - 0.5) + 0.5, 0, SOIL.length - 1.01)
     const step = Math.floor(level)
     const layer = clamp(step + (edgeDither(x, y, level - step) ? 1 : 0) + (below < 3 ? 1 : 0), 0, SOIL.length - 1)
     // Clods: short lighter dashes with a dark side, the same few shapes all over.
@@ -97,13 +109,13 @@ export class Terrain {
       for (let dy = 0; dy < thing.height; dy++)
         for (let dx = 0; dx < thing.width; dx++) if (thing.has(dx, dy)) this.#put((y + dy) * MAP_W + x + dx, thing.get(dx, dy), EARTH)
     }
-    for (let i = 0; i < 230; i++) {
-      const r = 1.2 + 2.6 * hash(i, 13) ** 2
-      const stone = new Pix(14, 10).ball(6.5, 4.5, r * 1.35, r, STONE)
+    for (let i = 0; i < 620; i++) {
+      const r = 1.2 + 5.4 * hash(i, 13) ** 4
+      const stone = new Pix(22, 16).ball(10.5, 7.5, r * 1.35, r, STONE)
       if (r > 2) stone.outline()
       place(stone, Math.floor(hash(i, 11) * MAP_W), 70 + Math.floor(hash(i, 12) * (MAP_H - 80)))
     }
-    for (let i = 0; i < 46; i++) place(BURIED[i % BURIED.length], Math.floor(hash(i, 31) * MAP_W), 100 + Math.floor(hash(i, 32) * (MAP_H - 110)))
+    for (let i = 0; i < 110; i++) place(BURIED[i % BURIED.length], Math.floor(hash(i, 31) * MAP_W), 100 + Math.floor(hash(i, 32) * (MAP_H - 110)))
   }
 
   #blades(land: Uint8Array) {
@@ -124,6 +136,24 @@ export class Terrain {
           const height = 1 + Math.floor(hash(x, 6) * 3.4)
           const lean = height > 2 ? (hash(x, 8) > 0.5 ? 1 : -1) : 0
           for (let k = 1; k <= height; k++) draw(k === height ? lean : 0, k, GRASS[k === height ? 3 : 2])
+        }
+      }
+    }
+  }
+
+  #roots(land: Uint8Array) {
+    for (let x = 3; x < MAP_W - 3; x++) {
+      const chance = hash(x, 177)
+      if (chance > 0.3) continue
+      for (let y = 60; y < MAP_H - LONGEST_ROOT - 1; y++) {
+        if (land[y * MAP_W + x] || !land[(y - 1) * MAP_W + x] || hash(x, y) > 0.6) continue
+        const ivy = chance < 0.17
+        const long = 3 + Math.floor(hash(y, x) ** 2 * (LONGEST_ROOT - 3))
+        for (let k = 0; k < long; k++) {
+          const at = (y + k) * MAP_W + x + Math.round(Math.sin(k / 3 + x) * 0.8)
+          if (land[at]) break
+          this.#put(at, ivy ? GRASS[k % 3 ? 1 : 2] : k > long - 3 ? SOIL_SPECK[1] : SOIL[2], HANGING)
+          if (ivy && k % 4 === 2 && !land[at + 1]) this.#put(at + (k % 8 === 2 ? 1 : -1), GRASS[2], HANGING)
         }
       }
     }
@@ -153,10 +183,14 @@ export class Terrain {
       }
     }
     this.#ctx.putImageData(this.#image, 0, 0, left, top, right - left, bottom - top)
-    this.texture.source.update()
+    this.#stale = true
   }
 
   #held(land: Uint8Array, x: number, y: number) {
+    if (this.#kind[y * MAP_W + x] === HANGING) {
+      for (let k = 1; k <= LONGEST_ROOT && y >= k; k++) for (const dx of [0, -1, 1]) if (land[(y - k) * MAP_W + x + dx]) return true
+      return false
+    }
     for (let k = 1; k <= 7 && y + k < MAP_H; k++)
       for (const dx of [0, -1, 1]) {
         const at = (y + k) * MAP_W + x + dx
