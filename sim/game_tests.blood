@@ -232,3 +232,13 @@ test "a mole digs a tunnel where it was aimed" {
     assert solid(land, x + 20, y - 17)
     assert solid(land, x - 20, y + 17)
 }
+
+test "a skip ends the turn and hands it to the other team" {
+    let (w, land) = flat()
+    step(mut w, mut land, IN_FIRE)
+    for _ in 0..30 { if w.team == 0 { step(mut w, mut land, IN_SKIP) } }
+    assert w.team == 1
+    assert w.phase == PHASE_AIM
+    assert w.shot.kind == 0
+    assert w.power == 0
+}

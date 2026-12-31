@@ -1,6 +1,6 @@
 # Batalla a l'hort
 
-A turn-based artillery game in pixel art, in Catalan. Two players share one computer or tablet, with keys, fingers or controllers, and each leads a team of calçots, turnips or carrots.
+A turn-based artillery game in pixel art, in Catalan. Two players share one computer or tablet, with keys, fingers or controllers, or each uses their own phone. Each leads a team of calçots, turnips or carrots.
 The rules are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. TypeScript and [PixiJS](https://pixijs.com) draw, play sound and read the keys.
 
 ## Play
@@ -17,6 +17,14 @@ A controller joins when you press a button on it. One plays for both teams; with
 To play on a tablet in the same network, run `npm run dev -- --host` and open the `Network` address there. The buttons for fingers show up at the first touch.
 
 Every push to `main` goes live on Vercel.
+
+## Two phones
+
+One phone creates a game and shows a QR code and four letters; the other one scans or types them. There are no accounts and no names. After a reload each phone goes back to its game. A player who is silent for 12 seconds loses the turn, and a game is deleted a day after its last move.
+
+Every phone runs the whole game. The one whose turn it is adds its input to a list in Postgres (Neon), four times per second, and the other follows that list with [Neon Realtime](https://neon.com/docs/realtime/overview) and plays it back. `api/index.ts` runs on Vercel and only checks who may write next. Both phones must have the same `sim.wasm`, so a release that changes the rules ends the games that are open.
+
+To work on it, create the tables of `api/schema.sql` in a Neon project with Realtime on, allow the origin `http://localhost:5199`, put `DATABASE_URL`, `NEON_REALTIME_URL` and `NEON_REALTIME_SECRET` in `.env.local` and run `npm run dev -- --port 5199`.
 
 ## Change the rules
 
@@ -37,8 +45,10 @@ This needs Clang 16 or newer and `wasm-ld`, from lld or from Rust.
 | `src/sim.ts` | Reads the `World` struct of `sim/core.blood`. Change both together. |
 | `src/view.ts` | Draws the world and moves the camera |
 | `src/veggies.ts`, `src/scenery.ts`, `src/terrain.ts`, `src/art.ts` | The art. All of it is made in code, with the tools in `src/pix.ts`. |
+| `src/duel.ts` | A game on two phones: what to send, what to play back, who is away |
+| `src/net.ts`, `api/` | Requests, the live list of events, and the server |
 | `src/main.ts`, `src/keys.ts`, `src/pads.ts`, `src/sound.ts` | Loop, menus, input and sound |
 
-`sim/` uses whole numbers only and has no clock and no outside randomness, so the same seed and keys always give the same game. Online play can rely on that and send only the keys. Keep floats and anything that is only for show out of `sim/`.
+`sim/` uses whole numbers only and has no clock and no outside randomness, so the same seed and keys always give the same game. Online play relies on that and sends only the keys. Keep floats and anything that is only for show out of `sim/`.
 
 `build:sim` uses `--opt s`, because Clang 23.1.0 to 23.1.7 can miscompile loops at higher levels.

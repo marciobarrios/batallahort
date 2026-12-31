@@ -58,11 +58,24 @@
     <dialog id="menu" aria-labelledby="title">
       <h1 id="title">Batalla a l’hort</h1>
       <p id="menu-text"></p>
-      <div id="picker">
+      <div id="picker" data-on="title over">
         <fieldset><legend>Equip 1</legend></fieldset>
         <fieldset><legend>Equip 2</legend></fieldset>
       </div>
+      <fieldset id="mine" data-on="setup join"><legend>El teu equip</legend></fieldset>
+      <div id="invite" data-on="wait">
+        <canvas role="img" aria-label="Codi QR per entrar a la partida"></canvas>
+        <p>o escriviu-hi el codi <strong id="code"></strong></p>
+      </div>
       <button type="button" id="play">Juga</button>
+      <form id="enter" data-on="setup">
+        <label for="typed">O escriu el codi de l’altre mòbil</label>
+        <input id="typed" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" required />
+        <button type="submit">Entra</button>
+      </form>
+      <button type="button" class="other" id="two-phones" data-on="title over">Cadascú amb el seu mòbil</button>
+      <button type="button" class="other" id="leave" data-on="setup join wait online-pause online-over"></button>
+      <div data-on="title over paused online-pause">
       <dl class="help-keys">
         <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Camina</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Apunta</dd></div>
@@ -91,6 +104,7 @@
         <div class="wide"><dt>Mapa</dt><dd>Arrossega’l amb el dit per mirar-lo</dd></div>
         <div class="wide"><dt>Mongetera</dt><dd>Dispara per llançar-la i per deixar-la anar. Fletxes per gronxar-te, enfilar-te i baixar</dd></div>
       </dl>
+      </div>
     </dialog>
   </body>
 </html>

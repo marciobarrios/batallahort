@@ -38,6 +38,8 @@ const IN_MOLE: i32 = 2048
 const IN_ROPE: i32 = 4096
 const IN_NEXT: i32 = 8192
 const IN_BACK: i32 = 16384
+/// Ends the turn at once, for a player who is gone. No key does this.
+const IN_SKIP: i32 = 32768
 
 const ROCKET: i32 = 1
 const GRENADE: i32 = 2

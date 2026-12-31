@@ -154,6 +154,7 @@ fn finish_turn(mut w: World) {
 }
 
 fn step_phase(mut w: World, mut land: [u8], input: i32) {
+    if input & IN_SKIP != 0 && (w.phase == PHASE_AIM || w.phase == PHASE_RETREAT) { w.timer = 1 }
     let lost_control = w.units[w.active.to_u64()].alive == 0 || w.units[w.active.to_u64()].hurt > 0
     if w.phase == PHASE_AIM {
         w.timer -= 1

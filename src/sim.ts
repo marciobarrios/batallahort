@@ -11,6 +11,8 @@ export const Rope = { None: 0, Thrown: 1, Held: 2 } as const
 export const Input = {
   Left: 1, Right: 2, Up: 4, Down: 8, Jump: 16, Fire: 32, Rocket: 64, Grenade: 128, Fuse: 256,
   Pumpkin: 512, Water: 1024, Mole: 2048, Rope: 4096, Next: 8192, Back: 16384,
+  /** Ends the turn of a player who is gone. No key does this. */
+  Skip: 32768,
 } as const
 export const Ev = {
   Explode: 1, Fire: 2, Hurt: 3, Die: 4, Splash: 5, Jump: 6, Land: 7, Turn: 8, Bounce: 9, Over: 10, Countdown: 11,

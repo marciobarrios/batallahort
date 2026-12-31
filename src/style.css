@@ -84,6 +84,8 @@ b { font-weight: 400; }
   display: grid; place-items: center; width: var(--key); height: var(--key); padding: 0; pointer-events: auto; touch-action: none;
   background: rgb(42 26 46 / 22%); border: 2px solid rgb(253 243 227 / 50%); text-shadow: 2px 2px 0 var(--ink);
 }
+/* While the other phone plays, the buttons here do nothing. */
+#hud.idle :is(.pad, .weapons) { opacity: 0.3; }
 .pad button.down { background: rgb(255 227 122 / 55%); border-color: var(--sun); }
 .pad svg { width: 28px; height: 28px; opacity: 0.85; filter: drop-shadow(2px 2px 0 rgb(42 26 46 / 60%)); }
 .left svg { transform: scaleX(-1); }
@@ -132,6 +134,22 @@ fieldset canvas { width: 58px; height: 84px; }
 fieldset:nth-child(2) canvas { transform: scaleX(-1); }
 fieldset input { position: absolute; opacity: 0; pointer-events: none; }
 #play { min-height: 52px; padding: 6px 36px; font-size: 34px; color: var(--ink); background: var(--sun); box-shadow: 0 5px 0 #c98a3a; }
+#mine { justify-content: center; margin-bottom: 20px; }
+#mine label { max-width: 130px; }
+#mine canvas { transform: none; }
+#mine label:has(:disabled) { opacity: 0.35; }
+#invite canvas { display: block; width: min(240px, 60vw, 48dvh); height: auto; margin: 0 auto 12px; }
+#code { display: block; font-weight: 400; font-size: 64px; line-height: 1; letter-spacing: 0.12em; margin-right: -0.12em; color: var(--sun); }
+#enter { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 28px; }
+#enter label { width: 100%; color: var(--dim); }
+#enter input {
+  width: 5em; min-height: 48px; padding: 4px 8px; font: inherit; font-size: 34px; text-align: center; text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--paper); background: #43304a; border: 3px solid #6b4f6e; border-radius: 0;
+}
+#enter button, #menu .other { min-height: 48px; padding: 4px 20px; background: #43304a; border: 3px solid #6b4f6e; }
+#enter button:hover, #menu .other:hover { border-color: var(--sun); }
+#menu .other { display: block; margin: 20px auto 0; }
+#menu button:disabled { opacity: 0.5; cursor: default; }
 #play:hover { background: #fff0ae; }
 #play:active { transform: translateY(5px); box-shadow: none; }
 :focus-visible { outline: 3px solid var(--paper); outline-offset: 4px; }
@@ -196,7 +214,13 @@ dd { margin: 0; color: var(--dim); }
   #menu { padding: 12px 24px; }
   h1 { font-size: 40px; }
   #menu p { margin: 4px 0; }
-  #picker { margin-bottom: 12px; }
+  #picker, #mine { margin-bottom: 8px; }
+  #picker canvas, #mine canvas { width: 43.5px; height: 63px; }
+  #invite { display: flex; justify-content: center; align-items: center; gap: 24px; }
+  #invite canvas { margin: 0; }
+  #menu .other { display: inline-block; margin: 8px 8px 0; }
+  #enter { margin-top: 12px; }
+  #enter label { width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

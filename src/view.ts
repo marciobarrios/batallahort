@@ -189,12 +189,26 @@ export class View {
     this.#terrain.reset(sim.land)
     this.#travel(SCENES[Math.floor(hash(sim.units[0].x, sim.units[5].y) * SCENES.length)])
     this.#furnish(sim.land)
+    this.#calmDown()
+    this.#look = this.#focus = undefined
+    this.#shake = 0
+  }
+
+  /** Shows the world as it is now, after ticks that nobody saw. */
+  catchUp(sim: Sim) {
+    this.#terrain.crater(sim.land, MAP_W / 2, MAP_H / 2, MAP_W)
+    for (const thing of [...this.#things.children]) {
+      if (!sim.land[Math.min(MAP_H - 1, thing.y) * MAP_W + thing.x]) thing.destroy()
+    }
+    this.#calmDown()
+  }
+
+  /** Takes away all effects. */
+  #calmDown() {
     for (const list of [this.#particles, this.#blasts, this.#floaters]) for (const { sprite } of list) sprite.destroy()
     this.#particles = []
     this.#blasts = []
     this.#floaters = []
-    this.#look = this.#focus = undefined
-    this.#shake = 0
   }
 
   /** Moves the camera by hand, in screen pixels. It returns to the game when `follow` is called. */

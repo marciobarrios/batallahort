@@ -2,8 +2,11 @@ import '@fontsource/jersey-10/400.css'
 import './style.css'
 import { drawWeapon } from './art.ts'
 import { installCursors } from './cursors.ts'
+import { Duel } from './duel.ts'
 import { Keys } from './keys.ts'
+import { call, fingerprint, holdSeat, keepSeat, keptSeat, Live, type Seat } from './net.ts'
 import { type Press, Pads, START } from './pads.ts'
+import { drawQr } from './qr.ts'
 import { Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
 import { Sound } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
@@ -36,8 +39,13 @@ const find = <T extends Element>(selector: string) => {
 const hud = find<HTMLElement>('#hud')
 const menu = find<HTMLDialogElement>('#menu')
 const picker = find<HTMLElement>('#picker')
+const mineSet = find<HTMLFieldSetElement>('#mine')
 const menuText = find<HTMLElement>('#menu-text')
 const playButton = find<HTMLButtonElement>('#play')
+const twoPhonesButton = find<HTMLButtonElement>('#two-phones')
+const leaveButton = find<HTMLButtonElement>('#leave')
+const enterForm = find<HTMLFormElement>('#enter')
+const typed = find<HTMLInputElement>('#typed')
 const banner = find<HTMLElement>('.banner')
 const clock = find<HTMLElement>('.clock')
 const gauge = find<HTMLElement>('.gauge i')
@@ -49,7 +57,11 @@ const padButtons = document.querySelectorAll<HTMLButtonElement>('[data-key]')
 const bars = [0, 1].map((team) => find<HTMLElement>(`.team-${team} .bar i`))
 
 installCursors()
-const { instance } = await WebAssembly.instantiateStreaming(fetch(`${import.meta.env.BASE_URL}sim.wasm`))
+const response = await fetch(`${import.meta.env.BASE_URL}sim.wasm`)
+if (!response.ok) throw new Error('The rules did not arrive')
+const bytes = await response.arrayBuffer()
+const version = fingerprint(bytes)
+const { instance, module } = await WebAssembly.instantiate(bytes)
 const sim = new Sim(instance)
 const view = await View.create(find('#stage'))
 const keys = new Keys()
@@ -76,7 +88,10 @@ const weaponButtons = WEAPONS.map(({ name, bit }, i) => {
 })
 const sound = new Sound()
 
-let state: 'title' | 'playing' | 'paused' | 'over' = 'title'
+type Step = 'title' | 'paused' | 'over' | 'setup' | 'join' | 'wait' | 'online-pause' | 'online-over'
+let state: Step | 'playing' = 'title'
+/** What the big button of the menu does. */
+let primary = play
 let overIn = 0
 let bannerUntil = 0
 
@@ -102,27 +117,38 @@ function newGame() {
   react(sim.events)
 }
 
-function openMenu(next: 'title' | 'paused' | 'over', text: string, button: string) {
+function openMenu(next: Step, text: string, button = '', action = play) {
   state = next
+  primary = action
   keys.clear()
-  picker.hidden = next === 'paused'
+  for (const part of menu.querySelectorAll<HTMLElement>('[data-on]')) part.hidden = !part.dataset.on?.split(' ').includes(next)
   menuText.textContent = text
   playButton.textContent = button
-  menu.showModal()
-  playButton.focus()
+  playButton.hidden = !button
+  playButton.disabled = false
+  leaveButton.textContent = next === 'setup' || next === 'join' ? 'Torna' : next === 'wait' ? 'Cancel·la' : 'Surt de la partida'
+  if (!menu.open) menu.showModal()
+  if (button) playButton.focus()
   menu.scrollTop = 0
 }
 
 function pause() {
-  if (state === 'playing') openMenu('paused', 'Partida en pausa.', 'Continua')
+  if (state !== 'playing') return
+  if (duel) openMenu('online-pause', 'La partida continua a l’altre mòbil.', 'Continua', resume)
+  else openMenu('paused', 'Partida en pausa.', 'Continua')
 }
 
 function play() {
   sound.wake()
+  if (state !== 'paused') newGame()
+  resume()
+}
+
+function resume() {
+  sound.wake()
   menu.close()
   hud.hidden = false
   measure()
-  if (state !== 'paused') newGame()
   state = 'playing'
   keys.clear()
   pads.clear()
@@ -162,8 +188,14 @@ function onPad({ player, bits }: Press) {
     else view.follow()
     return
   }
-  if (bits & (START | Input.Jump)) return play()
-  if (state === 'paused') return
+  if (bits & (START | Input.Jump)) return playButton.click()
+  if (state === 'setup' || state === 'join') {
+    const step = bits & Input.Right ? 1 : bits & Input.Left ? -1 : 0
+    const free = [...mineSet.querySelectorAll<HTMLInputElement>('input:enabled')]
+    if (step) free[(free.findIndex((input) => input.checked) + step + free.length) % free.length].checked = true
+    return
+  }
+  if (state !== 'title' && state !== 'over') return
   // With one controller, up and down go through the teams and the button. With two, each has its team.
   const stops = [0, 1].map((team) => find<HTMLElement>(`input[name="team-${team}"]:checked`)).concat(playButton)
   const at = Math.max(0, stops.indexOf(document.activeElement as HTMLElement))
@@ -202,7 +234,7 @@ function react(events: GameEvent[]) {
     else if (kind === Ev.Countdown) sound.tick()
     else if (kind === Ev.Turn) {
       sound.turn()
-      say(value === 25 ? 'L’aigua puja!' : `Torn: ${nameOf(y)}`, x)
+      say(value === 25 ? 'L’aigua puja!' : `${duel?.seat === x ? 'El teu torn' : 'Torn'}: ${nameOf(y)}`, x)
     } else if (kind === Ev.Over) {
       sound.win()
       overIn = 120
@@ -212,7 +244,13 @@ function react(events: GameEvent[]) {
 
 function tick() {
   const before = sim.head
-  sim.tick(keys.take() | pads.take(sim.head.team))
+  if (duel) {
+    // Taken in any case, so that nothing pressed in the turn of the other comes out later.
+    const input = keys.take() | pads.take(duel.seat)
+    if (!duel.tick(state === 'playing' ? input : 0)) return view.tick(sim, [])
+  } else {
+    sim.tick(keys.take() | pads.take(sim.head.team))
+  }
   const events = sim.events
   react(events)
   view.tick(sim, events)
@@ -220,7 +258,9 @@ function tick() {
   if (weapon !== before.weapon && turns === before.turns) say(`${WEAPONS[weapon - 1].name}: ${WEAPONS[weapon - 1].tip}`)
   if (overIn > 0 && --overIn === 0) {
     const { winner } = sim.head
-    openMenu('over', winner === 2 ? 'Empat: no queda ningú a l’hort.' : `Guanyen ${VEGGIES[view.teams[winner]].all}!`, 'Una altra partida')
+    const text = winner === 2 ? 'Empat: no queda ningú a l’hort.' : `Guanyen ${VEGGIES[view.teams[winner]].all}!`
+    if (duel) openMenu('online-over', text, 'Una altra partida', playAgain)
+    else openMenu('over', text, 'Una altra partida')
   }
 }
 
@@ -238,18 +278,211 @@ function drawHud() {
   weaponButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i + 1 === head.weapon)))
   fuseButton.hidden = head.weapon !== Weapon.Grenade
   fuseSeconds.textContent = String(head.fuse)
+  hud.classList.toggle('idle', Boolean(duel && !duel.mine))
   banner.classList.toggle('shown', performance.now() < bannerUntil)
 }
+
+// Two phones
+
+let duel: Duel | undefined
+let live: Live | undefined
+let seat: Seat | undefined
+let awake: WakeLockSentinel | undefined
+/** Without news for this long a phone lets go of the connection, so that a forgotten page costs nothing. */
+const FORGOTTEN_MS = 10 * 60_000
+
+const chosenVeg = () => Number(find<HTMLInputElement>('#mine input:checked').value)
+
+/** The seed of a new game, and whose turn is first there. */
+function deal() {
+  const seed = chosenSeed ?? randomSeed()
+  const other = new Sim(new WebAssembly.Instance(module))
+  other.newGame(seed)
+  return { seed, first: other.head.team }
+}
+
+function address(code?: string) {
+  const url = new URL(location.href)
+  url.hash = ''
+  if (code) url.searchParams.set('sala', code)
+  else url.searchParams.delete('sala')
+  return url.href
+}
+
+/** Goes back to the first menu and lets go of the game with the other phone. */
+function goHome(text = INTRO) {
+  live?.stop()
+  duel = live = seat = undefined
+  keepSeat(undefined)
+  void awake?.release()
+  awake = undefined
+  history.replaceState(null, '', address())
+  hud.hidden = true
+  overIn = 0
+  measure()
+  sim.newGame(chosenSeed ?? randomSeed())
+  view.newGame(sim)
+  openMenu('title', text, 'Juga')
+}
+
+/** Lets the player choose a vegetable. The one of the other phone is taken. */
+function openPicker(step: 'setup' | 'join', text: string, button: string, action: () => void, taken?: number) {
+  openMenu(step, text, button, action)
+  const inputs = [...mineSet.querySelectorAll('input')]
+  for (const input of inputs) input.disabled = Number(input.value) === taken
+  const free = inputs.find((input) => input.checked && !input.disabled) ?? inputs.findLast((input) => !input.disabled)
+  if (free) free.checked = true
+}
+
+function openSetup(text = 'Cada equip en un mòbil. Tria el teu!') {
+  history.replaceState(null, '', address())
+  openPicker('setup', text, 'Crea una partida', create)
+}
+
+/** Asks the server while the button waits. Says what went wrong, and then returns nothing. */
+async function ask(action: string, body: object) {
+  const step = state
+  playButton.disabled = true
+  const reply = await call(action, body).catch(() => undefined)
+  if (state !== step) return
+  playButton.disabled = false
+  if (!reply || reply.status >= 500) menuText.textContent = 'No hi ha connexió. Torna-ho a provar.'
+  else if (reply.status === 429) menuText.textContent = 'Ara hi ha massa partides. Torna-ho a provar d’aquí a una estona.'
+  else return reply
+}
+
+async function create() {
+  sound.wake()
+  const reply = await ask('create', { ...deal(), veg: chosenVeg(), version })
+  if (reply?.status !== 200) return
+  view.teams[0] = chosenVeg()
+  connect(reply.body as Seat)
+}
+
+async function openJoin(code: string) {
+  const reply = await ask('look', { code })
+  if (!reply) return
+  const { open, veg } = reply.body
+  if (reply.status !== 200) return openSetup(`No hi ha cap partida amb el codi ${code}.`)
+  if (!open) return openSetup('En aquesta partida ja hi ha dos jugadors.')
+  if (reply.body.version !== version) return openSetup('Els dos mòbils tenen versions diferents. Torneu a carregar la pàgina i creeu una partida nova.')
+  openPicker('join', `Partida ${code}. Tria el teu equip!`, 'Entra a la partida', async () => {
+    sound.wake()
+    const joined = await ask('join', { code, veg: chosenVeg(), version })
+    if (!joined) return
+    if (joined.status !== 200) return openSetup('Algú altre ha entrat abans a la partida.')
+    view.teams[0] = Number(veg)
+    connect(joined.body as Seat)
+  }, Number(veg))
+}
+
+/** Joins the events of a room. All that happens then comes from there. */
+function connect(mine: Seat) {
+  seat = mine
+  keepSeat(mine)
+  void holdSeat(mine)
+  history.replaceState(null, '', address(mine.code))
+  live = new Live(mine, (rows) => duel?.receive(rows), () => goHome('La partida ja no hi és.'))
+  duel = new Duel(sim, mine.seat, {
+    call: (action, body) => call(action, { code: mine.code, token: mine.token, ...body }),
+    follow: (n) => live?.follow(n),
+    started() {
+      overIn = 0
+      view.newGame(sim)
+      if (duel?.begun) begin()
+    },
+    joined(veg) {
+      view.teams[1] = veg
+      begin()
+    },
+    left: (who) => { if (who !== mine.seat) goHome('L’altre jugador ha sortit de la partida.') },
+    gone: () => goHome('La partida ja no hi és.'),
+    claimed: () => say('L’altre mòbil no respon i perd el torn'),
+  })
+  if (mine.seat === 0) {
+    drawQr(find('#invite canvas'), address(mine.code))
+    find('#code').textContent = mine.code
+  }
+  openMenu('wait', mine.seat ? 'Entrant a la partida…' : 'Escanegeu el codi amb l’altre mòbil')
+  find<HTMLElement>('#invite').hidden = mine.seat === 1
+  live.follow(0)
+}
+
+/** Comes in through a link: back into the game of this phone, or into a new one. */
+async function arrive(code: string) {
+  const mine = keptSeat(code)
+  // After a reload the page before may need a moment to let go of the seat.
+  if (mine && ((await holdSeat(mine)) || (await new Promise((done) => setTimeout(done, 400)), await holdSeat(mine)))) connect(mine)
+  else await openJoin(code)
+}
+
+function begin() {
+  showTeams()
+  if (state !== 'online-pause') resume()
+  react(sim.events)
+  void stayAwake()
+}
+
+/** Keeps the screen on, because half of the time nobody touches it. */
+async function stayAwake() {
+  if (!duel?.begun || document.hidden || (awake && !awake.released)) return
+  awake = await navigator.wakeLock?.request('screen').catch(() => undefined)
+}
+
+async function playAgain() {
+  if (!seat) return
+  sound.wake()
+  // When both press it, one is too late and gets the game of the other.
+  const reply = await ask('again', { code: seat.code, token: seat.token, ...deal() })
+  if (reply?.status === 404) goHome('La partida ja no hi és.')
+  else if (reply) menuText.textContent = 'Comença una altra partida…'
+}
+
+function leave() {
+  if (seat) void call('leave', { code: seat.code, token: seat.token }).catch(() => {})
+  goHome()
+}
+
+/** Once per frame: messages, news that the player should have, and ticks that nobody saw. */
+function attend(game: Duel, passed: number) {
+  game.pump(passed)
+  if (game.silence > FORGOTTEN_MS) return goHome('La partida s’ha tancat perquè no hi jugava ningú.')
+  if (game.offline) say('Sense connexió. Esperant…')
+  else if (game.waiting) say('Esperant l’altre mòbil…')
+  if (!game.behind) return
+  const until = performance.now() + 12
+  while (game.backlog > 30 && performance.now() < until) game.tick(0)
+  if (game.backlog > 30) return
+  view.catchUp(sim)
+  if (sim.head.phase === Phase.Over) overIn = 1
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!duel || !live) return
+  clearTimeout(sleep)
+  // A phone in a pocket needs no connection. When it comes back it asks for what it missed.
+  if (document.hidden) sleep = setTimeout(() => live?.stop(), 30_000)
+  else {
+    live.follow(duel.n)
+    void stayAwake()
+  }
+})
+let sleep: ReturnType<typeof setTimeout> | undefined
 
 let last = performance.now()
 let owed = 0
 function frame(now: number) {
   // After a hidden tab or a hiccup the game goes on where it was instead of racing to catch up.
-  owed += Math.min(now - last, 100)
+  const passed = Math.min(now - last, 100)
+  owed += passed
   last = now
   for (const press of pads.poll()) onPad(press)
-  for (; owed >= TICK_MS; owed -= TICK_MS) if (state === 'playing') tick()
-  if (state !== 'title') drawHud()
+  for (; owed >= TICK_MS; owed -= TICK_MS) {
+    if (duel?.behind) continue
+    if (state === 'playing' || duel?.begun) for (let i = duel?.pace ?? 1; i > 0; i--) tick()
+  }
+  if (duel) attend(duel, passed)
+  if (!hud.hidden) drawHud()
   view.render(sim)
   requestAnimationFrame(frame)
 }
@@ -269,8 +502,10 @@ addEventListener('keydown', (event) => {
 })
 addEventListener('keyup', (event) => keys.release(event.code))
 addEventListener('gamepaddisconnected', (event) => { if (pads.has(event.gamepad.index)) pause() })
-addEventListener('blur', pause)
-document.addEventListener('visibilitychange', () => document.hidden && pause())
+// With two phones the game goes on without this one.
+const sleepNow = () => (duel ? keys.clear() : pause())
+addEventListener('blur', sleepNow)
+document.addEventListener('visibilitychange', () => document.hidden && sleepNow())
 addEventListener('resize', () => {
   view.resize()
   measure()
@@ -319,10 +554,17 @@ fuseButton.addEventListener('click', () => keys.tap(Input.Fuse))
 // The buttons are for the mouse. Without this they would take the space bar away from the game.
 hud.addEventListener('pointerdown', (event) => event.preventDefault())
 
-playButton.addEventListener('click', play)
+playButton.addEventListener('click', () => primary())
+twoPhonesButton.addEventListener('click', () => openSetup())
+leaveButton.addEventListener('click', () => (seat ? leave() : goHome()))
+enterForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void openJoin(typed.value.trim().toUpperCase())
+})
 menu.addEventListener('cancel', (event) => {
   event.preventDefault()
-  if (state === 'paused') play()
+  if (state === 'paused' || state === 'online-pause') primary()
+  else if (state === 'setup' || state === 'join') goHome()
 })
 
 function drawInto(canvas: HTMLCanvasElement, kind: number) {
@@ -341,12 +583,14 @@ function showTeams() {
   })
 }
 
-picker.querySelectorAll('fieldset').forEach((fieldset, team) => {
+const teamSets = [...picker.querySelectorAll('fieldset'), mineSet]
+teamSets.forEach((fieldset, team) => {
   VEGGIES.forEach(({ name }, kind) => {
     const label = document.createElement('label')
     const input = document.createElement('input')
     input.type = 'radio'
-    input.name = `team-${team}`
+    input.name = fieldset === mineSet ? 'mine' : `team-${team}`
+    input.checked = kind === 2
     input.value = String(kind)
     const canvas = document.createElement('canvas')
     canvas.width = 29
@@ -354,7 +598,7 @@ picker.querySelectorAll('fieldset').forEach((fieldset, team) => {
     drawInto(canvas, kind)
     label.append(input, canvas, name)
     fieldset.append(label)
-    input.addEventListener('change', () => choose(team, kind))
+    if (fieldset !== mineSet) input.addEventListener('change', () => choose(team, kind))
   })
 })
 showTeams()
@@ -362,5 +606,7 @@ showTeams()
 sim.newGame(chosenSeed ?? randomSeed())
 view.newGame(sim)
 openMenu('title', INTRO, 'Juga')
+const room = new URLSearchParams(location.search).get('sala')?.toUpperCase()
+if (room) await arrive(room)
 sessionStorage.removeItem('tries')
 requestAnimationFrame(frame)
