@@ -6,6 +6,21 @@
     <title>Batalla a l’hort</title>
     <meta name="description" content="Calçots, naps i pastanagues: artilleria per torns per a dos jugadors, amb teclat, comandament o pantalla tàctil." />
     <link rel="icon" href="data:," />
+    <script>
+      // Each release removes the files of the one before. Whoever opens the page at that moment may miss
+      // one, and the game would never start. So the page loads again, a few times at most.
+      {
+        const retry = () => {
+          const tries = Number(sessionStorage.getItem('tries'))
+          if (document.querySelector('#menu')?.open || window.retryTimer || tries >= 5) return
+          sessionStorage.setItem('tries', tries + 1)
+          window.retryTimer = setTimeout(() => location.reload(), 1500)
+        }
+        addEventListener('error', retry, true)
+        addEventListener('vite:preloadError', retry)
+        addEventListener('unhandledrejection', retry)
+      }
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
