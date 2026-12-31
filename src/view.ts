@@ -85,6 +85,8 @@ export class View {
   static async create(parent: HTMLElement) {
     const app = new Application()
     await app.init({ width: 480, height: 270, antialias: false, resolution: 1, roundPixels: true, autoStart: false, preference: 'webgl' })
+    // PixiJS would put its own pointer over the ones of the style sheet.
+    app.renderer.events.cursorStyles.default = ''
     parent.append(app.canvas)
     return new View(app)
   }

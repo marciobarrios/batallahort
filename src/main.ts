@@ -1,6 +1,7 @@
 import '@fontsource/jersey-10/400.css'
 import './style.css'
 import { drawWeapon } from './art.ts'
+import { installCursors } from './cursors.ts'
 import { Keys } from './keys.ts'
 import { type Press, Pads, START } from './pads.ts'
 import { Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
@@ -47,6 +48,7 @@ const pauseButton = find<HTMLButtonElement>('#pause')
 const padButtons = document.querySelectorAll<HTMLButtonElement>('[data-key]')
 const bars = [0, 1].map((team) => find<HTMLElement>(`.team-${team} .bar i`))
 
+installCursors()
 const { instance } = await WebAssembly.instantiateStreaming(fetch(`${import.meta.env.BASE_URL}sim.wasm`))
 const sim = new Sim(instance)
 const view = await View.create(find('#stage'))
