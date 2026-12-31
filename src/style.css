@@ -149,6 +149,7 @@ fieldset input { position: absolute; opacity: 0; pointer-events: none; }
 #enter button, #menu .other { min-height: 48px; padding: 4px 20px; background: #43304a; border: 3px solid #6b4f6e; }
 #enter button:hover, #menu .other:hover { border-color: var(--sun); }
 #menu .other { display: block; margin: 20px auto 0; }
+#menu:has(#send:not([hidden])) .other { display: inline-block; margin: 8px 6px 0; }
 #menu button:disabled { opacity: 0.5; cursor: default; }
 #play:hover { background: #fff0ae; }
 #play:active { transform: translateY(5px); box-shadow: none; }

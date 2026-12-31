@@ -43,6 +43,8 @@ const mineSet = find<HTMLFieldSetElement>('#mine')
 const menuText = find<HTMLElement>('#menu-text')
 const playButton = find<HTMLButtonElement>('#play')
 const twoPhonesButton = find<HTMLButtonElement>('#two-phones')
+const SEND = 'Envia l’enllaç'
+const sendButton = find<HTMLButtonElement>('#send')
 const leaveButton = find<HTMLButtonElement>('#leave')
 const enterForm = find<HTMLFormElement>('#enter')
 const typed = find<HTMLInputElement>('#typed')
@@ -403,9 +405,29 @@ function connect(mine: Seat) {
     drawQr(find('#invite canvas'), address(mine.code))
     find('#code').textContent = mine.code
   }
-  openMenu('wait', mine.seat ? 'Entrant a la partida…' : 'Escanegeu el codi amb l’altre mòbil')
-  find<HTMLElement>('#invite').hidden = mine.seat === 1
+  openMenu('wait', mine.seat ? 'Entrant a la partida…' : 'Escanegeu el codi amb l’altre mòbil o envieu-hi l’enllaç')
+  find<HTMLElement>('#invite').hidden = sendButton.hidden = mine.seat === 1
+  sendButton.textContent = SEND
   live.follow(0)
+}
+
+/** Gives the link to a player who is somewhere else: through the share sheet of a phone, or as a copy. */
+async function sendLink() {
+  if (!seat) return
+  const url = address(seat.code)
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      return await navigator.share({ title: document.title, text: 'Juguem a Batalla a l’hort?', url })
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') return
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    sendButton.textContent = 'Enllaç copiat'
+  } catch {
+    menuText.textContent = url
+  }
 }
 
 /** Comes in through a link: back into the game of this phone, or into a new one. */
@@ -556,6 +578,7 @@ hud.addEventListener('pointerdown', (event) => event.preventDefault())
 
 playButton.addEventListener('click', () => primary())
 twoPhonesButton.addEventListener('click', () => openSetup())
+sendButton.addEventListener('click', () => void sendLink())
 leaveButton.addEventListener('click', () => (seat ? leave() : goHome()))
 enterForm.addEventListener('submit', (event) => {
   event.preventDefault()

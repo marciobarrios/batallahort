@@ -20,7 +20,7 @@ Every push to `main` goes live on Vercel.
 
 ## Two phones
 
-One phone creates a game and shows a QR code and four letters; the other one scans or types them. There are no accounts and no names. After a reload each phone goes back to its game. A player who is silent for 12 seconds loses the turn, and a game is deleted a day after its last move.
+One phone creates a game and shows a QR code and four letters; the other one scans or types them. The players can also be far apart: “Envia l’enllaç” shares the link of the game through any messaging app, or copies it on a computer. There are no accounts and no names. After a reload each phone goes back to its game. A player who is silent for 12 seconds loses the turn, and a game is deleted a day after its last move.
 
 Every phone runs the whole game. The one whose turn it is adds its input to a list in Postgres (Neon), four times per second, and the other follows that list with [Neon Realtime](https://neon.com/docs/realtime/overview) and plays it back. `api/index.ts` runs on Vercel and only checks who may write next. Both phones must have the same `sim.wasm`, so a release that changes the rules ends the games that are open.
 
