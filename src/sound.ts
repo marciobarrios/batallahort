@@ -6,8 +6,8 @@ const SONGS = [
   { url: new URL('./music/march.mp3', import.meta.url), seconds: 39.2277 },
 ]
 
-/** Low enough to hear the explosions over it. */
-const MUSIC = 0.3
+/** Low enough to hear even the small effects, such as a jump, over it. */
+const MUSIC = 0.15
 
 export type Volume = 'music' | 'effects' | 'none'
 
