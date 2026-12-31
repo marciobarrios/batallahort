@@ -8,6 +8,7 @@ import { call, fingerprint, holdSeat, keepSeat, keptSeat, Live, type Seat } from
 import { type Press, Pads, START } from './pads.ts'
 import { drawQr } from './qr.ts'
 import { Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
+import { drawPostcard, SCENES } from './scenery.ts'
 import { Sound } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
 import { VEGGIE_COLOR, View } from './view.ts'
@@ -40,6 +41,7 @@ const hud = find<HTMLElement>('#hud')
 const menu = find<HTMLDialogElement>('#menu')
 const picker = find<HTMLElement>('#picker')
 const mineSet = find<HTMLFieldSetElement>('#mine')
+const sceneSet = find<HTMLFieldSetElement>('#scenes')
 const menuText = find<HTMLElement>('#menu-text')
 const playButton = find<HTMLButtonElement>('#play')
 const twoPhonesButton = find<HTMLButtonElement>('#two-phones')
@@ -114,6 +116,7 @@ function say(text: string, team?: number) {
 }
 
 function newGame() {
+  view.scene = chosenScene()
   sim.newGame(chosenSeed ?? randomSeed())
   view.newGame(sim)
   react(sim.events)
@@ -176,6 +179,27 @@ function showControls(kind: 'keys' | 'touch' | 'gamepad') {
   measure()
 }
 
+/** The landscape that the menu asks for. Nothing means a surprise. */
+function chosenScene() {
+  const value = sceneSet.querySelector<HTMLInputElement>('input:checked')?.value
+  return value ? Number(value) : undefined
+}
+
+/** Shows the chosen landscape behind the menu. */
+function showScene() {
+  view.scene = chosenScene()
+  view.travel(sim)
+  find('#scenes b').textContent = SCENES[view.scene ?? -1]?.name ?? 'Sorpresa'
+}
+
+function stepScene(step: number) {
+  const inputs = [...sceneSet.querySelectorAll('input')]
+  const next = inputs[(inputs.findIndex((input) => input.checked) + step + inputs.length) % inputs.length]
+  next.checked = true
+  showScene()
+  return next
+}
+
 /** Gives a team its vegetable. Two teams of the same one would look alike, so the other team swaps. */
 function choose(team: number, kind: number) {
   if (view.teams[1 - team] === kind) view.teams[1 - team] = view.teams[team]
@@ -194,16 +218,21 @@ function onPad({ player, bits }: Press) {
   if (state === 'setup' || state === 'join') {
     const step = bits & Input.Right ? 1 : bits & Input.Left ? -1 : 0
     const free = [...mineSet.querySelectorAll<HTMLInputElement>('input:enabled')]
-    if (step) free[(free.findIndex((input) => input.checked) + step + free.length) % free.length].checked = true
+    const atScene = sceneSet.contains(document.activeElement)
+    if (state === 'setup' && bits & (Input.Up | Input.Down)) (atScene ? free.find((input) => input.checked) : sceneSet.querySelector<HTMLInputElement>('input:checked'))?.focus()
+    else if (step && atScene) stepScene(step).focus()
+    else if (step) free[(free.findIndex((input) => input.checked) + step + free.length) % free.length].checked = true
     return
   }
   if (state !== 'title' && state !== 'over') return
-  // With one controller, up and down go through the teams and the button. With two, each has its team.
-  const stops = [0, 1].map((team) => find<HTMLElement>(`input[name="team-${team}"]:checked`)).concat(playButton)
+  // With one controller, up and down go through the choices and the button. With two, each has its team, and up and down change the landscape.
+  const stops = [0, 1].map((team) => find<HTMLElement>(`input[name="team-${team}"]:checked`)).concat(find<HTMLElement>('#scenes input:checked'), playButton)
   const at = Math.max(0, stops.indexOf(document.activeElement as HTMLElement))
   if (player === undefined && bits & Input.Up) stops[Math.max(0, at - 1)].focus()
-  if (player === undefined && bits & Input.Down) stops[Math.min(2, at + 1)].focus()
+  if (player === undefined && bits & Input.Down) stops[Math.min(3, at + 1)].focus()
+  if (player !== undefined && bits & (Input.Up | Input.Down)) stepScene(bits & Input.Up ? -1 : 1)
   const team = player ?? at
+  if (team === 2 && bits & (Input.Left | Input.Right)) stepScene(bits & Input.Left ? -1 : 1).focus()
   const step = bits & Input.Right ? 1 : bits & Input.Left ? VEGGIES.length - 1 : 0
   if (!step || team > 1) return
   choose(team, (view.teams[team] + step) % VEGGIES.length)
@@ -323,6 +352,7 @@ function goHome(text = INTRO) {
   overIn = 0
   measure()
   sim.newGame(chosenSeed ?? randomSeed())
+  view.scene = chosenScene()
   view.newGame(sim)
   openMenu('title', text, 'Juga')
 }
@@ -355,7 +385,7 @@ async function ask(action: string, body: object) {
 
 async function create() {
   sound.wake()
-  const reply = await ask('create', { ...deal(), veg: chosenVeg(), version })
+  const reply = await ask('create', { ...deal(), scene: chosenScene(), veg: chosenVeg(), version })
   if (reply?.status !== 200) return
   view.teams[0] = chosenVeg()
   connect(reply.body as Seat)
@@ -388,8 +418,9 @@ function connect(mine: Seat) {
   duel = new Duel(sim, mine.seat, {
     call: (action, body) => call(action, { code: mine.code, token: mine.token, ...body }),
     follow: (n) => live?.follow(n),
-    started() {
+    started(scene) {
       overIn = 0
+      view.scene = scene
       view.newGame(sim)
       if (duel?.begun) begin()
     },
@@ -455,7 +486,7 @@ async function playAgain() {
   if (!seat) return
   sound.wake()
   // When both press it, one is too late and gets the game of the other.
-  const reply = await ask('again', { code: seat.code, token: seat.token, ...deal() })
+  const reply = await ask('again', { code: seat.code, token: seat.token, ...deal(), scene: view.scene })
   if (reply?.status === 404) goHome('La partida ja no hi és.')
   else if (reply) menuText.textContent = 'Comença una altra partida…'
 }
@@ -626,8 +657,33 @@ teamSets.forEach((fieldset, team) => {
 })
 showTeams()
 
+for (const [i, scene] of [undefined, ...SCENES].entries()) {
+  const label = document.createElement('label')
+  const input = document.createElement('input')
+  input.type = 'radio'
+  input.name = 'scene'
+  input.checked = !scene
+  input.value = scene ? String(i - 1) : ''
+  input.setAttribute('aria-label', scene?.name ?? 'Sorpresa')
+  input.addEventListener('change', showScene)
+  let picture: HTMLElement
+  if (scene) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 72
+    canvas.height = 44
+    drawPostcard(canvas, scene)
+    picture = canvas
+  } else {
+    picture = document.createElement('span')
+    picture.textContent = '?'
+  }
+  label.append(input, picture)
+  sceneSet.append(label)
+}
+
 sim.newGame(chosenSeed ?? randomSeed())
 view.newGame(sim)
+showScene()
 openMenu('title', INTRO, 'Juga')
 const room = new URLSearchParams(location.search).get('sala')?.toUpperCase()
 if (room) await arrive(room)

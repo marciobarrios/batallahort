@@ -133,13 +133,17 @@ export class Pix {
     })
   }
 
-  texture() {
+  canvas() {
     const { canvas, ctx } = makeCanvas(this.width, this.height)
     const image = ctx.createImageData(this.width, this.height)
     const pixels = new Uint32Array(image.data.buffer)
     this.data.forEach((color, i) => { if (color !== EMPTY) pixels[i] = opaque(color) })
     ctx.putImageData(image, 0, 0)
-    return toTexture(canvas)
+    return canvas
+  }
+
+  texture() {
+    return toTexture(this.canvas())
   }
 }
 

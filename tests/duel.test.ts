@@ -21,7 +21,7 @@ class Server {
 
   constructor(seed: number, first: number) {
     this.driver = first
-    this.add(0, { t: 'start', seed, first })
+    this.add(0, { t: 'start', seed, first, scene: 2 })
     this.add(1, { t: 'join', veg: 0 })
   }
   add(seat: number, event: object) {
@@ -54,6 +54,7 @@ class Phone {
   online = true
   asleep = false
   loseAnswers = false
+  scene: number | undefined
   restarts = 0
   claims = 0
   #seen = 0
@@ -71,7 +72,7 @@ class Phone {
         return reply
       },
       follow: (n) => { this.restarts += n ? 0 : 1; this.#seen = n },
-      started() {}, joined() {}, left() {}, gone() {}, claimed: () => { this.claims++ },
+      started: (scene) => { this.scene = scene }, joined() {}, left() {}, gone() {}, claimed: () => { this.claims++ },
     })
   }
   frame(input = this.mash()) {
@@ -131,6 +132,7 @@ test('two phones play the same game to its end', async () => {
   const late = new Phone(server, 0)
   await run(server, [late], 500)
   assert.deepEqual(late.sim.units, phones[0].sim.units)
+  assert.deepEqual([...phones, late].map(({ scene }) => scene), [2, 2, 2])
 })
 
 test('only the phone whose turn it is may play', async () => {

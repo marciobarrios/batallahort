@@ -20,6 +20,7 @@ const LAMP_OFF = 0x5b4658
 
 /** A landscape: the sky, what stands on the horizon, and how the light falls. */
 export type Scene = {
+  name: string
   sky: number[]
   sun: { x: number; y: number; r: number; colors: [number, number, number] }
   stars: boolean
@@ -39,7 +40,7 @@ export type Scene = {
   birds: boolean
 }
 
-export function skyTexture(width: number, height: number, { sky, sun, stars }: Scene) {
+function paintSky(width: number, height: number, { sky, sun, stars }: Scene) {
   const pix = new Pix(width, height)
   const sunX = Math.round(width * sun.x)
   const sunY = Math.round(height * sun.y)
@@ -66,8 +67,9 @@ export function skyTexture(width: number, height: number, { sky, sun, stars }: S
       pix.set(x, y, bright > 0.6 ? 0xfff6dd : 0x9fb0de)
       if (bright > 0.95) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) pix.set(x + dx, y + dy, 0x8b9bd0)
     }
-  return pix.texture()
+  return pix
 }
+export const skyTexture = (width: number, height: number, scene: Scene) => paintSky(width, height, scene).texture()
 
 export function cloudTexture(seed: number) {
   const count = 7 + (seed % 3) * 4
@@ -207,24 +209,28 @@ function coast(width: number, height: number) {
 const night = (paint: Paint): Paint => (color) => (color === LAMP ? color : moonlight(paint(color)))
 export const SCENES: Scene[] = [
   {
+    name: 'Montserrat',
     sky: [0x3f6fa8, 0x5389ba, 0x6ea4c8, 0x90bdd0, 0xb8d3cf, 0xe3dfc0, 0xfbdca6, 0xfcc48c],
     sun: { x: 0.3, y: 0.42, r: 20, colors: [0xfffbe6, 0xfff0bd, 0xfbe7b4] }, stars: false, cloud: 0xfff4ea,
     far: montserrat, hillsAt: 0.54, blossom: false, pines: false, farPaint: haze(0xf3d9bd, 0.16), hillsPaint: haze(0xf6d7a6, 0.1), nearPaint: haze(0xf6c98c, 0.04),
     light: 0xffffff, drift: [0xe8a23f, 0xc9602f, 0xf0cc6a], birds: true,
   },
   {
+    name: 'Pirineus',
     sky: [0x4a8fd0, 0x5fa3dc, 0x7ab7e6, 0x98caee, 0xb6dcf2, 0xd2eaf2, 0xe8f3ee, 0xf6f3df],
     sun: { x: 0.2, y: 0.16, r: 17, colors: [0xfffdf0, 0xfff6c8, 0xe6f1e2] }, stars: false, cloud: 0xffffff,
     far: pyrenees, hillsAt: 0.55, blossom: true, pines: false, farPaint: haze(0xd2e6f2, 0.18), hillsPaint: haze(0xd8eede, 0.1), nearPaint: haze(0xeaf5c0, 0.05),
     light: 0xffffff, drift: [0xffe3ee, 0xf9b9d0, 0xffffff], birds: true,
   },
   {
+    name: 'Costa Brava',
     sky: [0x2f7fc4, 0x4493d2, 0x5fa8de, 0x7fbde6, 0xa0d0ec, 0xc0e0ee, 0xdcecea, 0xf2eedd],
     sun: { x: 0.76, y: 0.14, r: 18, colors: [0xffffff, 0xfff6cc, 0xb8dff0] }, stars: false, cloud: 0xffffff,
     far: coast, hillsAt: 0.63, blossom: false, pines: true, farPaint: haze(0xd8ecf2, 0.12), hillsPaint: haze(0xf2eedd, 0.06), nearPaint: haze(0xfff0b0, 0.04),
     light: 0xffffff, drift: [0xffffff, 0xf4f0d8], birds: true,
   },
   {
+    name: 'Nit a Montserrat',
     sky: [0x141a3c, 0x1b2450, 0x243163, 0x2f4076, 0x3d5188, 0x4f6598, 0x6a7aa6, 0x8c8db0],
     sun: { x: 0.7, y: 0.2, r: 19, colors: [0xf6f0dc, 0xb9bddb, 0x55699c] }, stars: true, cloud: 0x6d7cad,
     far: montserrat, hillsAt: 0.54, blossom: false, pines: true, farPaint: night(haze(0xa9b4e0, 0.3)), hillsPaint: night(haze(0xa9b4e0, 0.12)), nearPaint: night((c) => c),
@@ -235,6 +241,22 @@ export const SCENES: Scene[] = [
 /** The three layers behind the island, from far to near. */
 export function backdrop(scene: Scene, width: number) {
   return [scene.far(width, 300).map(scene.farPaint), hills(width, 300, scene).map(scene.hillsPaint), garden(width, 300).map(scene.nearPaint)].map((pix) => pix.texture())
+}
+
+/** A small picture of a landscape for the menu: a part of it, four times smaller. */
+export function drawPostcard(canvas: HTMLCanvasElement, scene: Scene) {
+  const large = document.createElement('canvas')
+  large.width = canvas.width * 4
+  large.height = canvas.height * 4
+  const from = large.getContext('2d')
+  const to = canvas.getContext('2d')
+  if (!from || !to) return
+  from.drawImage(paintSky(large.width, large.height, scene).canvas(), 0, 0)
+  // Taken from where the monastery and the white village are.
+  from.drawImage(scene.far(640, 300).map(scene.farPaint).canvas(), -330, large.height * 0.08)
+  from.drawImage(hills(large.width, 300, scene).map(scene.hillsPaint).canvas(), 0, large.height * 0.68)
+  to.imageSmoothingQuality = 'high'
+  to.drawImage(large, 0, 0, canvas.width, canvas.height)
 }
 
 /** Leaves of a tree: clumps of them, the lit ones on top. */

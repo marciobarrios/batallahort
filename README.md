@@ -10,7 +10,7 @@ npm install
 npm run dev
 ```
 
-The compiled rules are in `public/sim.wasm`, so playing needs no Blood. Add `?seed=36` to the address to play a certain map. The map also decides the landscape: sunset at Montserrat, morning in the Pyrenees, the coast or night.
+The compiled rules are in `public/sim.wasm`, so playing needs no Blood. Add `?seed=36` to the address to play a certain map. The menu offers the landscapes: sunset at Montserrat, morning in the Pyrenees, the coast or night. With “Sorpresa” the map decides.
 
 A controller joins when you press a button on it. One plays for both teams; with two, each plays for its own team.
 

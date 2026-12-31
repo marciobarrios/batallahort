@@ -46,7 +46,10 @@ const versionOf = (body: Body) => text(body, 'version', /^[\w.-]{1,40}$/)
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 const holder = (body: Body) => digest(text(body, 'token', /^[\w-]{20,40}$/))
 const startOf = (body: Body) =>
-  JSON.stringify({ t: 'start', seed: int(body, 'seed', 1, 2_147_483_645), first: int(body, 'first', 0, 1) })
+  JSON.stringify({
+    t: 'start', seed: int(body, 'seed', 1, 2_147_483_645), first: int(body, 'first', 0, 1),
+    ...(body.scene !== undefined && { scene: int(body, 'scene', 0, 99) }),
+  })
 
 async function create(body: Body) {
   const db = sql()

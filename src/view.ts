@@ -40,6 +40,8 @@ export class View {
   covered = { top: 0, bottom: 0 }
   /** The kind of vegetable of each team. */
   teams = [2, 1]
+  /** The chosen landscape, as a place in SCENES. Without one the map decides. */
+  scene: number | undefined
   readonly #app: Application
   readonly #art = weaponTextures()
   readonly #veggies = kinds.map(veggieTextures)
@@ -185,9 +187,14 @@ export class View {
     })
   }
 
+  /** Goes to the chosen landscape. */
+  travel(sim: Sim) {
+    this.#travel(SCENES[this.scene ?? -1] ?? SCENES[Math.floor(hash(sim.units[0].x, sim.units[5].y) * SCENES.length)])
+  }
+
   newGame(sim: Sim) {
     this.#terrain.reset(sim.land)
-    this.#travel(SCENES[Math.floor(hash(sim.units[0].x, sim.units[5].y) * SCENES.length)])
+    this.travel(sim)
     this.#furnish(sim.land)
     this.#calmDown()
     this.#look = this.#focus = undefined

@@ -3,7 +3,7 @@
 import { Input, Phase, type Sim } from './sim.ts'
 
 export type DuelEvent =
-  | { t: 'start'; seed: number; first: number }
+  | { t: 'start'; seed: number; first: number; scene?: number }
   | { t: 'join'; veg: number }
   /** `runs` is a list of pairs: the input, and for how many ticks it was held. */
   | { t: 'run'; runs: number[]; pass?: true; over?: true }
@@ -17,7 +17,7 @@ type Hooks = {
   call(action: 'send' | 'claim', body: object): Promise<Reply>
   /** Asks for all events after `n`, as the ones here are not to be trusted or not complete. */
   follow(n: number): void
-  started(): void
+  started(scene?: number): void
   joined(veg: number): void
   left(seat: number): void
   gone(): void
@@ -99,7 +99,7 @@ export class Duel {
       this.#clear()
       this.#driver = event.first
       this.#sim.newGame(event.seed)
-      this.#hooks.started()
+      this.#hooks.started(event.scene)
     } else if (event.t === 'join') {
       this.#joined = true
       this.#hooks.joined(event.veg)

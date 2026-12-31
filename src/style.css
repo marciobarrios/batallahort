@@ -134,6 +134,11 @@ fieldset canvas { width: 58px; height: 84px; }
 fieldset:nth-child(2) canvas { transform: scaleX(-1); }
 fieldset input { position: absolute; opacity: 0; pointer-events: none; }
 #play { min-height: 52px; padding: 6px 36px; font-size: 34px; color: var(--ink); background: var(--sun); box-shadow: 0 5px 0 #c98a3a; }
+#scenes { justify-content: center; margin-bottom: 20px; }
+#scenes b { font-weight: 400; color: var(--paper); }
+#scenes label { flex: 0 1 78px; padding: 0; }
+#scenes :is(canvas, span) { display: block; width: 100%; height: auto; aspect-ratio: 72 / 44; transform: none; }
+#scenes span { display: grid; place-items: center; font-size: 36px; color: var(--sun); }
 #mine { justify-content: center; margin-bottom: 20px; }
 #mine label { max-width: 130px; }
 #mine canvas { transform: none; }
@@ -174,7 +179,13 @@ dd { margin: 0; color: var(--dim); }
   .team b { grid-column: 1 / -1; }
   .team .bar { grid-column: 1 / -1; grid-row: 2; }
   .middle button { width: 44px; height: 44px; }
-  #picker, dl { grid-template-columns: 1fr; }
+  dl { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) and (min-height: 481px) {
+  #picker { grid-template-columns: 1fr; gap: 12px; }
+}
+@media (max-width: 760px) and (max-height: 640px) {
+  #picker canvas { width: 43.5px; height: 63px; }
 }
 /* Phones: smaller keys, and the wind in one line below the clock. */
 @media (max-width: 760px), (max-height: 480px) {
@@ -204,6 +215,7 @@ dd { margin: 0; color: var(--dim); }
 @media (max-width: 480px) {
   .clock { min-width: 1.8em; }
   .middle { gap: 4px; }
+  h1 { font-size: 50px; }
 }
 @media (max-height: 480px) {
   .touch #hud { padding-block: 10px max(10px, env(safe-area-inset-bottom)); gap: 4px 12px; }
@@ -213,10 +225,15 @@ dd { margin: 0; color: var(--dim); }
   .banner { margin-top: 0; font-size: 24px; }
   .touch .banner { margin-top: 30px; font-size: 18px; }
   #menu { padding: 12px 24px; }
-  h1 { font-size: 40px; }
-  #menu p { margin: 4px 0; }
-  #picker, #mine { margin-bottom: 8px; }
-  #picker canvas, #mine canvas { width: 43.5px; height: 63px; }
+  #picker { gap: 12px; }
+  h1 { font-size: 34px; }
+  #menu p { margin: 2px 0; }
+  #play { min-height: 44px; padding-block: 2px; font-size: 28px; }
+  #picker, #mine, #scenes { margin-bottom: 8px; }
+  #scenes { align-items: center; }
+  #scenes legend { float: left; margin: 0 8px 0 0; padding: 0; }
+  #scenes label { flex-basis: 64px; }
+  #picker canvas, #mine canvas { width: 29px; height: 42px; }
   #invite { display: flex; justify-content: center; align-items: center; gap: 24px; }
   #invite canvas { margin: 0; }
   #menu .other { display: inline-block; margin: 8px 8px 0; }
