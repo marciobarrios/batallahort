@@ -32,6 +32,7 @@ To work on it, create the tables of `api/schema.sql` in a Neon project with Real
 npm run setup:blood   # once: installs the version in .blood-version into .toolchain/
 npm run test:sim      # tests in Blood
 npm run build:sim     # compiles sim/ to public/sim.wasm
+node scripts/icons.ts # draws the icons in public/ again
 npm test              # plays whole random games against the compiled module
 ```
 
