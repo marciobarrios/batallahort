@@ -120,9 +120,9 @@ fn explode(mut w: World, mut land: [u8], x: i32, y: i32, r: i32, damage: i32) {
 
 /// Puts the teams on the ground, taking turns from left to right.
 fn place_units(mut w: World, land: [u8]) {
-    let slot = (MAP_W - 200) / UNIT_COUNT
-    let first = roll(mut w, 2)
-    for i in 0..UNIT_COUNT {
+    let slot = (MAP_W - 200) / w.unit_count
+    let first = roll(mut w, w.teams)
+    for i in 0..w.unit_count {
         let best_x = 100 + i * slot + slot / 2
         let best_y: i32 = 40
         let found = false
@@ -139,7 +139,7 @@ fn place_units(mut w: World, land: [u8]) {
             }
         }
         w.units[i.to_u64()] = Unit {
-            team: (i + first) % 2, hp: FULL_HP, x: best_x * ONE + 128, y: best_y * ONE
+            team: (i + first) % w.teams, hp: FULL_HP, x: best_x * ONE + 128, y: best_y * ONE
             facing: if best_x < MAP_W / 2 { 1 } else { -1 }, aim: 30, grounded: if found { 1 } else { 0 }, alive: 1
         }
     }

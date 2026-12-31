@@ -5,9 +5,9 @@ import { installCursors } from './cursors.ts'
 import { Duel } from './duel.ts'
 import { Keys } from './keys.ts'
 import { call, fingerprint, holdSeat, keepSeat, keptSeat, Live, type Seat } from './net.ts'
-import { type Press, Pads, START } from './pads.ts'
+import { Pads, START } from './pads.ts'
 import { drawQr } from './qr.ts'
-import { Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
+import { DRAW, Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
 import { drawPostcard, SCENES } from './scenery.ts'
 import { Sound } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
@@ -28,8 +28,9 @@ const VEGGIES = [
   { name: 'Naps', all: 'els naps', units: ['Napoleó', 'Canapè', 'Sinapsi', 'Napolitana'] },
   { name: 'Pastanagues', all: 'les pastanagues', units: ['Safanòria', 'Carota', 'Pèl-roja', 'Pastanagueta'] },
   { name: 'Calçots', all: 'els calçots', units: ['Romesco', 'Teula', 'Ceballot', 'Calçotet'] },
+  { name: 'Albergínies', all: 'les albergínies', units: ['Virgínia', 'Samfaina', 'Escalivada', 'Mussaca'] },
 ]
-const INTRO = 'Jugueu per torns. Trieu els equips!'
+const INTRO = 'Jugueu per torns. Toqueu les verdures que juguen!'
 
 const find = <T extends Element>(selector: string) => {
   const element = document.querySelector<T>(selector)
@@ -39,7 +40,8 @@ const find = <T extends Element>(selector: string) => {
 
 const hud = find<HTMLElement>('#hud')
 const menu = find<HTMLDialogElement>('#menu')
-const picker = find<HTMLElement>('#picker')
+const picker = find<HTMLFieldSetElement>('#picker')
+const lobby = find<HTMLElement>('#lobby')
 const mineSet = find<HTMLFieldSetElement>('#mine')
 const sceneSet = find<HTMLFieldSetElement>('#scenes')
 const menuText = find<HTMLElement>('#menu-text')
@@ -58,7 +60,8 @@ const fuseSeconds = find<HTMLElement>('.fuse b')
 const muteButton = find<HTMLButtonElement>('#mute')
 const pauseButton = find<HTMLButtonElement>('#pause')
 const padButtons = document.querySelectorAll<HTMLButtonElement>('[data-key]')
-const bars = [0, 1].map((team) => find<HTMLElement>(`.team-${team} .bar i`))
+/** The sign of each team at the top. */
+let signs: { root: HTMLElement; bar: HTMLElement }[] = []
 
 installCursors()
 const response = await fetch(`${import.meta.env.BASE_URL}sim.wasm`)
@@ -102,6 +105,8 @@ let bannerUntil = 0
 const randomSeed = () => 1 + Math.floor(Math.random() * 2_000_000_000)
 /** `?seed=5` plays a chosen map. */
 const chosenSeed = Number(new URLSearchParams(location.search).get('seed')) || undefined
+/** The map behind the first menu. */
+let homeSeed = chosenSeed ?? randomSeed()
 
 function nameOf(index: number) {
   const units = sim.units
@@ -117,7 +122,7 @@ function say(text: string, team?: number) {
 
 function newGame() {
   view.scene = chosenScene()
-  sim.newGame(chosenSeed ?? randomSeed())
+  sim.newGame(chosenSeed ?? randomSeed(), view.teams.length)
   view.newGame(sim)
   react(sim.events)
 }
@@ -139,7 +144,7 @@ function openMenu(next: Step, text: string, button = '', action = play) {
 
 function pause() {
   if (state !== 'playing') return
-  if (duel) openMenu('online-pause', 'La partida continua a l’altre mòbil.', 'Continua', resume)
+  if (duel) openMenu('online-pause', 'La partida continua als altres mòbils.', 'Continua', resume)
   else openMenu('paused', 'Partida en pausa.', 'Continua')
 }
 
@@ -200,43 +205,49 @@ function stepScene(step: number) {
   return next
 }
 
-/** Gives a team its vegetable. Two teams of the same one would look alike, so the other team swaps. */
-function choose(team: number, kind: number) {
-  if (view.teams[1 - team] === kind) view.teams[1 - team] = view.teams[team]
-  view.teams[team] = kind
+const vegBoxes = () => [...picker.querySelectorAll('input')]
+
+/** Lets the vegetables with a mark play, one team each. It takes two. */
+function chooseTeams() {
+  const teams = vegBoxes().filter((box) => box.checked).map((box) => Number(box.value))
+  playButton.disabled = teams.length < 2
+  find('#picker b').textContent = teams.length < 2 ? 'Tria’n una altra' : `${teams.length} equips de ${teams.length === 3 ? 3 : 8 / teams.length}`
+  if (teams.length < 2) return
+  view.teams = teams
   showTeams()
+  sim.newGame(homeSeed, teams.length)
+  view.newGame(sim)
 }
 
-function onPad({ player, bits }: Press) {
+function onPad(bits: number) {
   showControls('gamepad')
   if (state === 'playing') {
     if (bits & START) pause()
     else view.follow()
     return
   }
+  const active = document.activeElement as HTMLElement
+  if (bits & Input.Jump && picker.contains(active)) return active.click()
   if (bits & (START | Input.Jump)) return playButton.click()
   if (state === 'setup' || state === 'join') {
     const step = bits & Input.Right ? 1 : bits & Input.Left ? -1 : 0
     const free = [...mineSet.querySelectorAll<HTMLInputElement>('input:enabled')]
-    const atScene = sceneSet.contains(document.activeElement)
+    const atScene = sceneSet.contains(active)
     if (state === 'setup' && bits & (Input.Up | Input.Down)) (atScene ? free.find((input) => input.checked) : sceneSet.querySelector<HTMLInputElement>('input:checked'))?.focus()
     else if (step && atScene) stepScene(step).focus()
     else if (step) free[(free.findIndex((input) => input.checked) + step + free.length) % free.length].checked = true
     return
   }
   if (state !== 'title' && state !== 'over') return
-  // With one controller, up and down go through the choices and the button. With two, each has its team, and up and down change the landscape.
-  const stops = [0, 1].map((team) => find<HTMLElement>(`input[name="team-${team}"]:checked`)).concat(find<HTMLElement>('#scenes input:checked'), playButton)
-  const at = Math.max(0, stops.indexOf(document.activeElement as HTMLElement))
-  if (player === undefined && bits & Input.Up) stops[Math.max(0, at - 1)].focus()
-  if (player === undefined && bits & Input.Down) stops[Math.min(3, at + 1)].focus()
-  if (player !== undefined && bits & (Input.Up | Input.Down)) stepScene(bits & Input.Up ? -1 : 1)
-  const team = player ?? at
-  if (team === 2 && bits & (Input.Left | Input.Right)) stepScene(bits & Input.Left ? -1 : 1).focus()
-  const step = bits & Input.Right ? 1 : bits & Input.Left ? VEGGIES.length - 1 : 0
-  if (!step || team > 1) return
-  choose(team, (view.teams[team] + step) % VEGGIES.length)
-  if (player === undefined) find<HTMLElement>(`input[name="team-${team}"]:checked`).focus()
+  // Up and down go through the vegetables, the landscapes and the button.
+  const boxes = vegBoxes()
+  const rows = [boxes[0], find<HTMLElement>('#scenes input:checked'), playButton]
+  const row = picker.contains(active) ? 0 : sceneSet.contains(active) ? 1 : 2
+  if (bits & Input.Up) rows[Math.max(0, row - 1)].focus()
+  if (bits & Input.Down) rows[Math.min(2, row + 1)].focus()
+  const step = bits & Input.Right ? 1 : bits & Input.Left ? -1 : 0
+  if (step && row === 0) boxes[(boxes.indexOf(active as HTMLInputElement) + step + boxes.length) % boxes.length].focus()
+  if (step && row === 1) stepScene(step).focus()
 }
 
 function fireSound(weapon: number) {
@@ -259,13 +270,16 @@ function react(events: GameEvent[]) {
     } else if (kind === Ev.Splash) {
       sound.splash()
       if (value >= 0) say(`${nameOf(value)} no sabia nedar`)
+    } else if (kind === Ev.Retire) {
+      const { team } = sim.units[value]
+      say(`${VEGGIES[view.teams[team]].name}: han sortit de la partida`, team)
     } else if (kind === Ev.Jump) sound.jump()
     else if (kind === Ev.Land) sound.land()
     else if (kind === Ev.Bounce) sound.bounce()
     else if (kind === Ev.Countdown) sound.tick()
     else if (kind === Ev.Turn) {
       sound.turn()
-      say(value === 25 ? 'L’aigua puja!' : `${duel?.seat === x ? 'El teu torn' : 'Torn'}: ${nameOf(y)}`, x)
+      say(value === 25 ? 'L’aigua puja!' : `${duel?.team === x ? 'El teu torn' : 'Torn'}: ${nameOf(y)}`, x)
     } else if (kind === Ev.Over) {
       sound.win()
       overIn = 120
@@ -277,10 +291,10 @@ function tick() {
   const before = sim.head
   if (duel) {
     // Taken in any case, so that nothing pressed in the turn of the other comes out later.
-    const input = keys.take() | pads.take(duel.seat)
+    const input = keys.take() | pads.take(0, 1)
     if (!duel.tick(state === 'playing' ? input : 0)) return view.tick(sim, [])
   } else {
-    sim.tick(keys.take() | pads.take(sim.head.team))
+    sim.tick(keys.take() | pads.take(sim.head.team, view.teams.length))
   }
   const events = sim.events
   react(events)
@@ -289,7 +303,7 @@ function tick() {
   if (weapon !== before.weapon && turns === before.turns) say(`${WEAPONS[weapon - 1].name}: ${WEAPONS[weapon - 1].tip}`)
   if (overIn > 0 && --overIn === 0) {
     const { winner } = sim.head
-    const text = winner === 2 ? 'Empat: no queda ningú a l’hort.' : `Guanyen ${VEGGIES[view.teams[winner]].all}!`
+    const text = winner === DRAW ? 'Empat: no queda ningú a l’hort.' : `Guanyen ${VEGGIES[view.teams[winner]].all}!`
     if (duel) openMenu('online-over', text, 'Una altra partida', playAgain)
     else openMenu('over', text, 'Una altra partida')
   }
@@ -300,9 +314,11 @@ function drawHud() {
   const seconds = head.phase === Phase.Aim ? String(Math.ceil(head.timer / 60)) : '–'
   if (clock.textContent !== seconds) clock.textContent = seconds
   clock.classList.toggle('late', head.phase === Phase.Aim && head.timer <= 300)
-  bars.forEach((bar, team) => {
+  signs.forEach(({ root, bar }, team) => {
     const health = units.reduce((sum, u) => sum + (u.team === team ? u.hp : 0), 0)
-    bar.style.width = `${health / 4}%`
+    bar.style.width = `${(health * signs.length) / units.length}%`
+    root.classList.toggle('out', !health)
+    root.classList.toggle('now', head.team === team)
   })
   gauge.style.width = `${Math.abs(head.wind) * 5}%`
   gauge.classList.toggle('left', head.wind < 0)
@@ -313,7 +329,7 @@ function drawHud() {
   banner.classList.toggle('shown', performance.now() < bannerUntil)
 }
 
-// Two phones
+// Each player on their own phone
 
 let duel: Duel | undefined
 let live: Live | undefined
@@ -324,12 +340,13 @@ const FORGOTTEN_MS = 10 * 60_000
 
 const chosenVeg = () => Number(find<HTMLInputElement>('#mine input:checked').value)
 
-/** The seed of a new game, and whose turn is first there. */
-function deal() {
+/** A new game for everybody in the room, and whose turn is first there. */
+function deal(game: Duel) {
   const seed = chosenSeed ?? randomSeed()
+  const seats = [...game.players.keys()].sort()
   const other = new Sim(new WebAssembly.Instance(module))
-  other.newGame(seed)
-  return { seed, first: other.head.team }
+  other.newGame(seed, seats.length)
+  return { seed, seats, first: seats[other.head.team] }
 }
 
 function address(code?: string) {
@@ -340,7 +357,7 @@ function address(code?: string) {
   return url.href
 }
 
-/** Goes back to the first menu and lets go of the game with the other phone. */
+/** Goes back to the first menu and lets go of the game with the other phones. */
 function goHome(text = INTRO) {
   live?.stop()
   duel = live = seat = undefined
@@ -351,22 +368,22 @@ function goHome(text = INTRO) {
   hud.hidden = true
   overIn = 0
   measure()
-  sim.newGame(chosenSeed ?? randomSeed())
+  homeSeed = chosenSeed ?? randomSeed()
   view.scene = chosenScene()
-  view.newGame(sim)
   openMenu('title', text, 'Juga')
+  chooseTeams()
 }
 
-/** Lets the player choose a vegetable. The one of the other phone is taken. */
-function openPicker(step: 'setup' | 'join', text: string, button: string, action: () => void, taken?: number) {
+/** Lets the player choose a vegetable. Those of the other phones are taken. */
+function openPicker(step: 'setup' | 'join', text: string, button: string, action: () => void, taken: number[] = []) {
   openMenu(step, text, button, action)
   const inputs = [...mineSet.querySelectorAll('input')]
-  for (const input of inputs) input.disabled = Number(input.value) === taken
+  for (const input of inputs) input.disabled = taken.includes(Number(input.value))
   const free = inputs.find((input) => input.checked && !input.disabled) ?? inputs.findLast((input) => !input.disabled)
   if (free) free.checked = true
 }
 
-function openSetup(text = 'Cada equip en un mòbil. Tria el teu!') {
+function openSetup(text = 'De dos a quatre mòbils, un per equip. Tria el teu!') {
   history.replaceState(null, '', address())
   openPicker('setup', text, 'Crea una partida', create)
 }
@@ -385,27 +402,24 @@ async function ask(action: string, body: object) {
 
 async function create() {
   sound.wake()
-  const reply = await ask('create', { ...deal(), scene: chosenScene(), veg: chosenVeg(), version })
-  if (reply?.status !== 200) return
-  view.teams[0] = chosenVeg()
-  connect(reply.body as Seat)
+  const reply = await ask('create', { scene: chosenScene(), veg: chosenVeg(), version })
+  if (reply?.status === 200) connect(reply.body as Seat)
 }
 
-async function openJoin(code: string) {
+async function openJoin(code: string, late = false) {
   const reply = await ask('look', { code })
   if (!reply) return
-  const { open, veg } = reply.body
+  const taken = reply.body.taken as number[]
   if (reply.status !== 200) return openSetup(`No hi ha cap partida amb el codi ${code}.`)
-  if (!open) return openSetup('En aquesta partida ja hi ha dos jugadors.')
-  if (reply.body.version !== version) return openSetup('Els dos mòbils tenen versions diferents. Torneu a carregar la pàgina i creeu una partida nova.')
-  openPicker('join', `Partida ${code}. Tria el teu equip!`, 'Entra a la partida', async () => {
+  if (reply.body.version !== version) return openSetup('Els mòbils tenen versions diferents. Torneu a carregar la pàgina i creeu una partida nova.')
+  if (!reply.body.open) return openSetup(taken.length === VEGGIES.length ? 'En aquesta partida ja no hi cap ningú més.' : 'Aquesta partida ja ha començat.')
+  openPicker('join', late ? 'Algú altre se t’ha avançat. Tria un altre equip!' : `Partida ${code}. Tria el teu equip!`, 'Entra a la partida', async () => {
     sound.wake()
     const joined = await ask('join', { code, veg: chosenVeg(), version })
     if (!joined) return
-    if (joined.status !== 200) return openSetup('Algú altre ha entrat abans a la partida.')
-    view.teams[0] = Number(veg)
+    if (joined.status !== 200) return openJoin(code, true)
     connect(joined.body as Seat)
-  }, Number(veg))
+  }, taken)
 }
 
 /** Joins the events of a room. All that happens then comes from there. */
@@ -419,27 +433,56 @@ function connect(mine: Seat) {
     call: (action, body) => call(action, { code: mine.code, token: mine.token, ...body }),
     follow: (n) => live?.follow(n),
     started(scene) {
+      if (!duel) return
+      const { seats, players } = duel
       overIn = 0
       view.scene = scene
+      view.teams = seats.map((seat) => players.get(seat) ?? 0)
       view.newGame(sim)
-      if (duel?.begun) begin()
-    },
-    joined(veg) {
-      view.teams[1] = veg
       begin()
     },
-    left: (who) => { if (who !== mine.seat) goHome('L’altre jugador ha sortit de la partida.') },
+    changed() {
+      if (!duel) return
+      if (state === 'wait' && !duel.begun) showLobby(duel)
+      else if (duel.seats.length && duel.players.size < 2) goHome(view.teams.length > 2 ? 'Els altres jugadors han sortit de la partida.' : 'L’altre jugador ha sortit de la partida.')
+    },
     gone: () => goHome('La partida ja no hi és.'),
-    claimed: () => say('L’altre mòbil no respon i perd el torn'),
+    claimed: () => say(`${VEGGIES[view.teams[sim.head.team]].name}: no responen i perden el torn`),
   })
-  if (mine.seat === 0) {
-    drawQr(find('#invite canvas'), address(mine.code))
-    find('#code').textContent = mine.code
-  }
-  openMenu('wait', mine.seat ? 'Entrant a la partida…' : 'Escanegeu el codi amb l’altre mòbil o envieu-hi l’enllaç')
-  find<HTMLElement>('#invite').hidden = sendButton.hidden = mine.seat === 1
+  drawQr(find('#invite canvas'), address(mine.code))
+  find('#code').textContent = mine.code
+  openMenu('wait', 'Entrant a la partida…')
+  lobby.hidden = find<HTMLElement>('#invite').hidden = sendButton.hidden = true
   sendButton.textContent = SEND
   live.follow(0)
+}
+
+/** Shows who is in the room. The first of them invites others and starts the game. */
+function showLobby(game: Duel) {
+  const seats = [...game.players.keys()].sort()
+  const host = seats[0] === game.seat
+  const full = seats.length === VEGGIES.length
+  const text = !host ? `Ja hi ets! Espera que ${VEGGIES[game.players.get(seats[0]) ?? 0].all} comencin la partida.`
+    : full ? 'Ja hi sou tots!' : 'Escanegeu el codi amb els altres mòbils o envieu-hi l’enllaç'
+  openMenu('wait', text, host && seats.length > 1 ? 'Comença' : '', () => void startRoom())
+  find<HTMLElement>('#invite').hidden = sendButton.hidden = !host || full
+  lobby.replaceChildren(...seats.map((seat) => {
+    const item = document.createElement('li')
+    const kind = game.players.get(seat) ?? 0
+    item.classList.toggle('me', seat === game.seat)
+    item.append(portrait(kind), seat === game.seat ? 'Tu' : VEGGIES[kind].name)
+    return item
+  }))
+}
+
+async function startRoom() {
+  if (!seat || !duel) return
+  const game = duel
+  sound.wake()
+  const reply = await ask('start', { code: seat.code, token: seat.token, ...deal(game), scene: game.scene })
+  if (reply?.status === 404) goHome('La partida ja no hi és.')
+  // Somebody came or went at that moment. The list shows it, and the player may press again.
+  else if (reply?.status === 409 && state === 'wait') showLobby(game)
 }
 
 /** Gives the link to a player who is somewhere else: through the share sheet of a phone, or as a copy. */
@@ -476,17 +519,17 @@ function begin() {
   void stayAwake()
 }
 
-/** Keeps the screen on, because half of the time nobody touches it. */
+/** Keeps the screen on, because most of the time nobody touches it. */
 async function stayAwake() {
   if (!duel?.begun || document.hidden || (awake && !awake.released)) return
   awake = await navigator.wakeLock?.request('screen').catch(() => undefined)
 }
 
 async function playAgain() {
-  if (!seat) return
+  if (!seat || !duel) return
   sound.wake()
-  // When both press it, one is too late and gets the game of the other.
-  const reply = await ask('again', { code: seat.code, token: seat.token, ...deal(), scene: view.scene })
+  // When several press it, only the first one counts, and all get that game.
+  const reply = await ask('start', { code: seat.code, token: seat.token, ...deal(duel), scene: view.scene })
   if (reply?.status === 404) goHome('La partida ja no hi és.')
   else if (reply) menuText.textContent = 'Comença una altra partida…'
 }
@@ -501,7 +544,7 @@ function attend(game: Duel, passed: number) {
   game.pump(passed)
   if (game.silence > FORGOTTEN_MS) return goHome('La partida s’ha tancat perquè no hi jugava ningú.')
   if (game.offline) say('Sense connexió. Esperant…')
-  else if (game.waiting) say('Esperant l’altre mòbil…')
+  else if (game.waiting) say(`Esperant ${VEGGIES[view.teams[sim.head.team]].all}…`)
   if (!game.behind) return
   const until = performance.now() + 12
   while (game.backlog > 30 && performance.now() < until) game.tick(0)
@@ -555,7 +598,7 @@ addEventListener('keydown', (event) => {
 })
 addEventListener('keyup', (event) => keys.release(event.code))
 addEventListener('gamepaddisconnected', (event) => { if (pads.has(event.gamepad.index)) pause() })
-// With two phones the game goes on without this one.
+// With several phones the game goes on without this one.
 const sleepNow = () => (duel ? keys.clear() : pause())
 addEventListener('blur', sleepNow)
 document.addEventListener('visibilitychange', () => document.hidden && sleepNow())
@@ -627,35 +670,51 @@ function drawInto(canvas: HTMLCanvasElement, kind: number) {
   if (ctx) drawVeggie(kind, 'stand').drawTo(ctx)
 }
 
-/** Shows the chosen vegetables in the menu, the score bars and the world. */
+function portrait(kind: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 29
+  canvas.height = 42
+  drawInto(canvas, kind)
+  return canvas
+}
+
+/** Shows the vegetables that play in the signs at the top. */
 function showTeams() {
-  view.teams.forEach((kind, team) => {
-    document.documentElement.style.setProperty(`--team-${team}`, `#${VEGGIE_COLOR[kind].toString(16)}`)
-    find<HTMLElement>(`.team-${team} b`).textContent = VEGGIES[kind].name
-    drawInto(find(`.team-${team} canvas`), kind)
-    find<HTMLInputElement>(`input[name="team-${team}"][value="${kind}"]`).checked = true
+  const { teams } = view
+  const sides = document.querySelectorAll('.teams')
+  for (const side of sides) side.replaceChildren()
+  hud.classList.toggle('many', teams.length > 2)
+  signs = teams.map((kind, team) => {
+    const color = `#${VEGGIE_COLOR[kind].toString(16)}`
+    document.documentElement.style.setProperty(`--team-${team}`, color)
+    const root = document.createElement('div')
+    root.className = 'team'
+    root.style.color = color
+    const name = document.createElement('b')
+    name.textContent = VEGGIES[kind].name
+    const frame = document.createElement('span')
+    frame.className = 'bar'
+    const bar = document.createElement('i')
+    frame.append(bar)
+    root.append(portrait(kind), name, frame)
+    sides[team < teams.length / 2 ? 0 : 1].append(root)
+    return { root, bar }
   })
 }
 
-const teamSets = [...picker.querySelectorAll('fieldset'), mineSet]
-teamSets.forEach((fieldset, team) => {
+for (const fieldset of [picker, mineSet]) {
   VEGGIES.forEach(({ name }, kind) => {
     const label = document.createElement('label')
     const input = document.createElement('input')
-    input.type = 'radio'
-    input.name = fieldset === mineSet ? 'mine' : `team-${team}`
-    input.checked = kind === 2
+    input.type = fieldset === picker ? 'checkbox' : 'radio'
+    input.name = fieldset === picker ? 'teams' : 'mine'
+    input.checked = kind === 2 || (fieldset === picker && kind === 1)
     input.value = String(kind)
-    const canvas = document.createElement('canvas')
-    canvas.width = 29
-    canvas.height = 42
-    drawInto(canvas, kind)
-    label.append(input, canvas, name)
+    label.append(input, portrait(kind), name)
     fieldset.append(label)
-    if (fieldset !== mineSet) input.addEventListener('change', () => choose(team, kind))
+    if (fieldset === picker) input.addEventListener('change', chooseTeams)
   })
-})
-showTeams()
+}
 
 for (const [i, scene] of [undefined, ...SCENES].entries()) {
   const label = document.createElement('label')
@@ -681,10 +740,9 @@ for (const [i, scene] of [undefined, ...SCENES].entries()) {
   sceneSet.append(label)
 }
 
-sim.newGame(chosenSeed ?? randomSeed())
-view.newGame(sim)
-showScene()
 openMenu('title', INTRO, 'Juga')
+chooseTeams()
+showScene()
 const room = new URLSearchParams(location.search).get('sala')?.toUpperCase()
 if (room) await arrive(room)
 sessionStorage.removeItem('tries')

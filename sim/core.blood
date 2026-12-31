@@ -5,7 +5,11 @@ const ONE: i32 = 256
 const MAP_W: i32 = 1600
 const MAP_H: i32 = 600
 const SEA_LEVEL: i32 = 564
-const UNIT_COUNT: i32 = 8
+/// Two, three or four teams, with four, three or two units each.
+const MAX_TEAMS: i32 = 4
+const MAX_UNITS: i32 = 9
+/// The `winner` when nobody is left.
+const DRAW: i32 = 4
 const MAX_BENDS: i32 = 12
 const MAX_EVENTS: i32 = 24
 const FULL_HP: i32 = 100
@@ -40,6 +44,8 @@ const IN_NEXT: i32 = 8192
 const IN_BACK: i32 = 16384
 /// Ends the turn at once, for a player who is gone. No key does this.
 const IN_SKIP: i32 = 32768
+/// Takes team 0 out of the game, for a player who left. The next bits are for the other teams. No key does this.
+const IN_RETIRE: i32 = 65536
 
 const ROCKET: i32 = 1
 const GRENADE: i32 = 2
@@ -67,6 +73,7 @@ const EV_OVER: i32 = 10
 const EV_COUNTDOWN: i32 = 11
 const EV_HOOK: i32 = 12
 const EV_DIG: i32 = 13
+const EV_RETIRE: i32 = 14
 
 /// `src/sim.ts` reads these structs as one row of i32, in this order. Change both together.
 @repr(C) @derive(Copy)
@@ -129,10 +136,12 @@ pub struct World {
     weapon: i32 = 1
     fuse: i32 = 3
     power: i32 = 0
-    /// -1 while playing, a team, or 2 for a draw.
+    /// -1 while playing, a team, or `DRAW`.
     winner: i32 = -1
-    next_a: i32 = 0
-    next_b: i32 = 0
+    teams: i32 = 2
+    unit_count: i32 = 8
+    /// Where each team looks for the unit of its next turn.
+    next: [i32; 4]
     held: i32 = 0
     event_count: i32 = 0
     quiet: i32 = 0
@@ -145,13 +154,13 @@ pub struct World {
     hook_vx: i32 = 0
     hook_vy: i32 = 0
     shot: Shot
-    units: [Unit; 8]
+    units: [Unit; 9]
     events: [Event; 24]
     bends: [Bend; 12]
 }
 
 fn blank_world() -> World {
-    World { shot: Shot {}, units: [Unit {}; 8], events: [Event {}; 24], bends: [Bend {}; 12] }
+    World { next: [0; 4], shot: Shot {}, units: [Unit {}; 9], events: [Event {}; 24], bends: [Bend {}; 12] }
 }
 
 fn abs(v: i32) -> i32 { if v < 0 { 0 - v } else { v } }

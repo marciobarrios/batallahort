@@ -3,12 +3,12 @@ import { Application, Container, Graphics, Sprite, Texture, TilingSprite } from 
 import { blastFrames, numberTexture, solidTexture, waterTexture, weaponTextures } from './art.ts'
 import { hash } from './pix.ts'
 import { backdrop, birdTextures, cloudTexture, gardenThings, SCENES, skyTexture } from './scenery.ts'
-import { Ev, type GameEvent, MAP_H, MAP_W, Phase, Rope, SEA_LEVEL, type Sim, UNIT_COUNT, type Unit, Weapon } from './sim.ts'
+import { Ev, type GameEvent, MAP_H, MAP_W, Phase, Rope, SEA_LEVEL, MAX_UNITS, type Sim, type Unit, Weapon } from './sim.ts'
 import { Terrain } from './terrain.ts'
 import { crumbs, handTexture, type Pose, tallness, VEGGIE_COUNT, veggieTextures } from './veggies.ts'
 
 /** Color of each kind of vegetable, for its numbers and the texts about it. */
-export const VEGGIE_COLOR = [0xeab8f0, 0xffb45e, 0xd3f08f]
+export const VEGGIE_COLOR = [0xffb8dc, 0xffb45e, 0xd3f08f, 0xb9a5ff]
 const kinds = Array.from({ length: VEGGIE_COUNT }, (_, kind) => kind)
 const px = (v: number) => v >> 8
 const TICKS_PER_BLAST_FRAME = 3
@@ -39,7 +39,7 @@ export class View {
   /** Heights of the parts of the window that signs and buttons for fingers cover, in CSS pixels. The game stays between them. */
   covered = { top: 0, bottom: 0 }
   /** The kind of vegetable of each team. */
-  teams = [2, 1]
+  teams = [1, 2]
   /** The chosen landscape, as a place in SCENES. Without one the map decides. */
   scene: number | undefined
   readonly #app: Application
@@ -129,7 +129,7 @@ export class View {
     }
 
     this.#world.addChild(back, this.#things, this.#ground, this.#rope, ...this.#leaves, this.#flower)
-    for (let i = 0; i < UNIT_COUNT; i++) {
+    for (let i = 0; i < MAX_UNITS; i++) {
       const root = new Container()
       const body = centered(Texture.EMPTY, 0.5, 1)
       const health = centered(Texture.EMPTY, 0.5, 1)
@@ -264,7 +264,10 @@ export class View {
 
   render(sim: Sim) {
     const { head, shot, units } = sim
-    units.forEach((unit, i) => this.#drawUnit(unit, i, head))
+    this.#units.forEach(({ root }, i) => {
+      root.visible = units[i]?.alive === 1
+      if (root.visible) this.#drawUnit(units[i], i, head)
+    })
     this.#drawAim(sim, units[head.active])
 
     this.#drawRope(sim)
@@ -323,8 +326,6 @@ export class View {
   #drawUnit(unit: Unit, i: number, head: Sim['head']) {
     const aiming = head.phase === Phase.Aim && i === head.active
     const { root, body, health } = this.#units[i]
-    root.visible = unit.alive === 1
-    if (!root.visible) return
     root.position.set(px(unit.x), px(unit.y) + 1)
     const beat = this.#time + i * 37
     let pose: Pose = beat % 190 < 8 ? 'blink' : 'stand'
@@ -455,6 +456,7 @@ export class View {
         break
       }
       case Ev.Die:
+      case Ev.Retire:
         this.#puff(x, y - 8, 26, crumbs(this.teams[sim.units[value].team]), 2.6, 0.07, 80)
         break
       case Ev.Splash:

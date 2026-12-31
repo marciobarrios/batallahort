@@ -19,17 +19,26 @@ class Server {
   over = false
   now = 0
 
-  constructor(seed: number, first: number) {
+  readonly here: Set<number>
+
+  constructor(seed: number, first: number, players: number) {
     this.driver = first
-    this.add(0, { t: 'start', seed, first, scene: 2 })
-    this.add(1, { t: 'join', veg: 0 })
+    const seats = Array.from({ length: players }, (_, seat) => seat)
+    this.here = new Set(seats)
+    for (const seat of seats) this.add(seat, { t: 'join', veg: 3 - seat })
+    this.add(0, { t: 'start', seed, seats, first, scene: 2 })
+  }
+  leave(seat: number) {
+    this.here.delete(seat)
+    if (this.driver === seat) this.driver = [1, 2, 3].map((k) => (seat + k) % 4).find((next) => this.here.has(next)) ?? seat
+    this.add(seat, { t: 'leave', driver: this.driver })
   }
   add(seat: number, event: object) {
     this.rows.push({ n: this.rows.length + 1, seat, data: JSON.stringify(event) })
     this.movedAt = this.now
     return this.rows.length
   }
-  handle(seat: number, action: string, body: { n?: number; runs?: number[]; pass?: true; over?: true }): Reply {
+  handle(seat: number, action: string, body: { n?: number; runs?: number[]; to?: number; over?: true }): Reply {
     if (action === 'claim') {
       if (this.driver === seat || this.over || this.now - this.movedAt < 10_000) return { status: 409, body: { n: this.rows.length } }
       this.driver = seat
@@ -37,8 +46,8 @@ class Server {
     }
     const { n, ...rest } = body
     const data = JSON.stringify({ t: 'run', ...rest })
-    if (this.driver === seat && n === this.rows.length + 1 && !this.over) {
-      if (body.pass) this.driver = 1 - seat
+    if (this.driver === seat && n === this.rows.length + 1 && !this.over && (body.to === undefined || this.here.has(body.to))) {
+      this.driver = body.to ?? seat
       this.over = Boolean(body.over)
       return { status: 200, body: { n: this.add(seat, JSON.parse(data)) } }
     }
@@ -72,7 +81,7 @@ class Phone {
         return reply
       },
       follow: (n) => { this.restarts += n ? 0 : 1; this.#seen = n },
-      started: (scene) => { this.scene = scene }, joined() {}, left() {}, gone() {}, claimed: () => { this.claims++ },
+      started: (scene) => { this.scene = scene }, changed() {}, gone() {}, claimed: () => { this.claims++ },
     })
   }
   frame(input = this.mash()) {
@@ -98,11 +107,11 @@ class Phone {
   }
 }
 
-function table(seed: number) {
+function table(seed: number, players = 2) {
   const scratch = load()
-  scratch.newGame(seed)
-  const server = new Server(seed, scratch.head.team)
-  return { server, phones: [new Phone(server, 0), new Phone(server, 1)] }
+  scratch.newGame(seed, players)
+  const server = new Server(seed, scratch.head.team, players)
+  return { server, phones: Array.from({ length: players }, (_, seat) => new Phone(server, seat)) }
 }
 
 async function run(server: Server, phones: Phone[], frames: number) {
@@ -141,7 +150,7 @@ test('only the phone whose turn it is may play', async () => {
   const first = server.driver
   assert.ok(phones[first].duel.mine)
   assert.ok(!phones[1 - first].duel.mine)
-  assert.ok(server.rows.slice(2).every(({ seat }) => seat === first))
+  assert.ok(server.rows.slice(3).every(({ seat }) => seat === first))
 })
 
 test('a lost answer does not play a tick twice', async () => {
@@ -154,7 +163,7 @@ test('a lost answer does not play a tick twice', async () => {
   assert.deepEqual(phones.map(({ restarts }) => restarts), [0, 0])
   const rows = server.rows.length
   assert.ok(rows > 6)
-  const ticks = server.rows.slice(2).flatMap(({ data }) => JSON.parse(data).runs.filter((_: number, i: number) => i % 2)).reduce((a, b) => a + b, 0)
+  const ticks = server.rows.slice(3).flatMap(({ data }) => JSON.parse(data).runs.filter((_: number, i: number) => i % 2)).reduce((a, b) => a + b, 0)
   assert.ok(phones[server.driver].sim.head.tick - ticks < 60)
 })
 
@@ -207,4 +216,68 @@ test('a page that loads in the middle of its own turn goes on from there', async
   await finish(server, phones, 60_000)
   assert.ok(server.over)
   assert.deepEqual(phones[0].sim.units, phones[1].sim.units)
+})
+
+for (const players of [3, 4]) {
+  test(`${players} phones play the same game to its end`, async () => {
+    const { server, phones } = table(5, players)
+    await finish(server, phones, 60_000)
+    assert.ok(server.over, 'the game ended')
+    assert.equal(phones[0].sim.units.length, players === 3 ? 9 : 8)
+    for (const { sim, restarts } of phones) {
+      assert.equal(restarts, 0)
+      assert.deepEqual(sim.units, phones[0].sim.units)
+      assert.equal(sim.head.winner, phones[0].sim.head.winner)
+    }
+    const writers = new Set(server.rows.slice(players + 1).map(({ seat }) => seat))
+    assert.equal(writers.size, players, 'everybody played')
+  })
+}
+
+test('who leaves takes the team along, and the others play on', async () => {
+  for (const mine of [true, false]) {
+    const { server, phones } = table(9, 4)
+    await run(server, phones, 200)
+    const seat = mine ? server.driver : (server.driver + 2) % 4
+    server.leave(seat)
+    const rest = phones.filter(({ duel }) => duel.seat !== seat)
+    await run(server, rest, 120)
+    for (const { sim, restarts } of rest) {
+      assert.equal(restarts, 0, 'nobody starts over')
+      assert.ok(sim.units.every((unit) => unit.team !== seat || !unit.alive))
+    }
+    await finish(server, rest, 60_000)
+    assert.ok(server.over)
+    for (const { sim } of rest) assert.deepEqual(sim.units, rest[0].sim.units)
+  }
+})
+
+test('one after the other leaves until two are left', async () => {
+  const { server, phones } = table(21, 4)
+  let rest = phones
+  for (const seat of [2, 0]) {
+    await run(server, rest, 300)
+    server.leave(seat)
+    rest = rest.filter(({ duel }) => duel.seat !== seat)
+  }
+  await finish(server, rest, 60_000)
+  assert.ok(server.over)
+  assert.deepEqual(rest[0].sim.units, rest[1].sim.units)
+  assert.equal(rest[0].sim.head.winner, rest[1].sim.head.winner)
+})
+
+test('with three, the turn of one who is gone passes on to the right player', async () => {
+  const { server, phones } = table(9, 3)
+  await run(server, phones, 200)
+  const gone = phones[server.driver]
+  const here = phones.filter((phone) => phone !== gone)
+  gone.asleep = true
+  for (let i = 0; i < 1500 && !here.some(({ duel }) => duel.mine); i++) await run(server, here, 1)
+  assert.equal(here[0].claims + here[1].claims, 1)
+  const next = here.find(({ duel }) => duel.mine)
+  assert.equal(next?.duel.seat, (gone.duel.seat + 1) % 3)
+  gone.asleep = false
+  await finish(server, phones, 60_000)
+  assert.ok(server.over)
+  for (const { sim } of phones) assert.deepEqual(sim.units, phones[0].sim.units)
 })

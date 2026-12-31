@@ -1,11 +1,12 @@
-// The three kinds of players: turnips, carrots and calçots.
+// The four kinds of players: turnips, carrots, calçots and aubergines.
 import type { Texture } from 'pixi.js'
 import { Pix, type Ramp, tone } from './pix.ts'
 
 export const TURNIP = 0
 export const CARROT = 1
 export const CALCOT = 2
-export const VEGGIE_COUNT = 3
+export const AUBERGINE = 3
+export const VEGGIE_COUNT = 4
 
 const WIDTH = 29
 const HEIGHT = 42
@@ -18,6 +19,8 @@ const CREAM: Ramp = [0xb798ba, 0xdac2d0, 0xf4e6de, 0xfffaf0]
 const ORANGE: Ramp = [0xb5421f, 0xdb6224, 0xf5882c, 0xffa941, 0xffcf7c]
 const WHITE: Ramp = [0x9fb59f, 0xc6d6bd, 0xe8efd9, 0xfcfdf2]
 const NECK: Ramp = [0x6fa653, 0x98c76c, 0xc0e08f, 0xdff0b8]
+const SKIN: Ramp = [0x2a1a5c, 0x3d2783, 0x5637a8, 0x7a55cf, 0xb79af2]
+const CAP: Ramp = [0x2c6a3f, 0x4a9145, 0x7dbb4e, 0xb4de6c]
 export const LEAF: Ramp = [0x1f5b41, 0x2f7f43, 0x55a843, 0x8fd152, 0xc9ef7d]
 
 type Kind = {
@@ -28,26 +31,34 @@ type Kind = {
   face: [number, number]
   /** Colors that fly around when one bursts. */
   crumbs: number[]
+  /** How far the leaves reach above the feet. */
+  tall: number
+  /** Light eyes, for a dark skin. */
+  dark?: true
 }
 const KINDS: Kind[] = [
   {
     shape: [4, 6, 7, 8, 8, 8, 8, 8, 8, 8, 7, 7, 6, 4, 2], boots: [0xffd95e, 0xe0a030, 0x9c5f2c], hand: CREAM, face: [-1, 6],
-    crumbs: [0xb055a6, 0xf4e6de, 0x55a843],
+    crumbs: [0xb055a6, 0xf4e6de, 0x55a843], tall: 34,
   },
   {
     shape: [4, 6, 7, 7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 4, 4, 3, 2], boots: [0x6fc3d8, 0x3c8fb5, 0x275a7d], hand: ORANGE, face: [-1, 4],
-    crumbs: [0xf5882c, 0xffa941, 0x55a843],
+    crumbs: [0xf5882c, 0xffa941, 0x55a843], tall: 32,
   },
   {
     shape: [3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 4, 3], boots: [0xef5b4c, 0xc0353f, 0x7c2338], hand: WHITE, face: [-2, 6],
-    crumbs: [0xfcfdf2, 0xc6d6bd, 0x8fd152],
+    crumbs: [0xfcfdf2, 0xc6d6bd, 0x8fd152], tall: 37,
+  },
+  {
+    shape: [3, 4, 5, 5, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8, 8, 7, 6, 4], boots: [0xff9ec4, 0xdb5f94, 0x8c3364], hand: SKIN, face: [-1, 6],
+    crumbs: [0x5637a8, 0x7a55cf, 0x7dbb4e], tall: 29, dark: true,
   },
 ]
 export const crumbs = (kind: number) => KINDS[kind].crumbs
-/** How far the leaves reach above the feet. */
-export const tallness = (kind: number) => [34, 32, 37][kind]
+export const tallness = (kind: number) => KINDS[kind].tall
 
 const FACE = { k: 0x2a1a2e, w: 0xffffff, c: 0xf5929b, r: 0xc93f52 }
+const DARK_FACE = { ...FACE, k: 0xfff4e2, w: 0x2a1a2e, c: 0xe07fb0 }
 const FACES = {
   open: ['......', 'kk..kk', 'kw..kw', 'kk..kk', 'kk..kk', '......', 'c.kk.c'],
   blink: ['......', '......', '......', '......', 'kk..kk', '......', 'c.kk.c'],
@@ -112,6 +123,9 @@ function drawLeaves(kind: number, top: number, sway: number) {
         pix.set(px, py - 1, LEAF[i > 4 ? 4 : 3])
       }
     }
+  } else if (kind === AUBERGINE) {
+    // A bent stalk.
+    pix.stroke(root, [CENTER, top - 3], [CENTER + 3 + sway, top - 5], (t) => 3.4 - 0.6 * t, CAP)
   } else {
     // Flat blades that leave the neck in a fan and fold over at the tip.
     const blade = (x: number, y: number, bend: number, rise: number) =>
@@ -135,6 +149,8 @@ function drawBody(kind: number, bottom: number) {
       const light = 0.3 + 0.5 * Math.sqrt(Math.max(0, 1 - nx * nx)) - 0.26 * nx - 0.24 * ny
       let ramp = ORANGE
       if (kind === TURNIP) ramp = row < 5 + (dx % 4 === 0 ? 1 : 0) - (Math.abs(dx) > 5 ? 1 : 0) ? PURPLE : CREAM
+      // The cap hangs over the skin in points.
+      if (kind === AUBERGINE) ramp = row < 3 + (dx % 4 === 0 ? 2 : dx & 1 ? 1 : 0) ? CAP : SKIN
       if (kind === CALCOT) ramp = row < 3 + (dx & 1) ? NECK : WHITE
       const crease =
         (kind === CARROT && ((row === 4 && dx < -4) || (row === 10 && dx > 1) || (row === 12 && dx < -1) || (row === 14 && dx > 0))) ||
@@ -158,7 +174,7 @@ function drawBoot([light, mid, dark]: Kind['boots'], x: number, up: number) {
 const drawHand = (ramp: Ramp, x: number, y: number) => layer().ball(x, y, 1.4, 1.4, ramp).outline()
 
 export function drawVeggie(kind: number, pose: Pose) {
-  const { shape, boots, hand, face } = KINDS[kind]
+  const { shape, boots, hand, face, dark } = KINDS[kind]
   const look: Look = LOOKS[pose]
   const bottom = SEAT - look.lift
   const top = bottom - shape.length + 1
@@ -170,7 +186,7 @@ export function drawVeggie(kind: number, pose: Pose) {
   pix.stamp(drawHand(hand, CENTER - side, waist + look.hands[0]))
   pix.stamp(drawLeaves(kind, top, look.sway)).stamp(drawBody(kind, bottom))
   pix.stamp(drawBoot(boots, look.boots[2], look.boots[3]))
-  pix.rows(FACES[look.face], FACE, CENTER + face[0], top + face[1])
+  pix.rows(FACES[look.face], dark ? DARK_FACE : FACE, CENTER + face[0], top + face[1])
   if (look.hands[1] !== undefined) pix.stamp(drawHand(hand, CENTER + side, waist + look.hands[1]))
   return pix
 }

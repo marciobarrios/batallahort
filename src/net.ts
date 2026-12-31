@@ -119,9 +119,9 @@ export function holdSeat({ code, seat }: Seat) {
   })
 }
 
-/** Tells versions of the rules apart, because both phones must play by the same ones. */
+/** Tells versions of the rules apart, because all phones must play by the same ones. */
 export function fingerprint(bytes: ArrayBuffer) {
   let hash = 0x811c9dc5
   for (const byte of new Uint8Array(bytes)) hash = Math.imul(hash ^ byte, 0x01000193)
-  return `1-${(hash >>> 0).toString(36)}`
+  return `2-${(hash >>> 0).toString(36)}`
 }

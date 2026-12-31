@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Batalla a l’hort</title>
-    <meta name="description" content="Calçots, naps i pastanagues: artilleria per torns per a dos jugadors, amb teclat, comandament o pantalla tàctil." />
+    <meta name="description" content="Calçots, naps, pastanagues i albergínies: artilleria per torns per a dos, tres o quatre jugadors, amb teclat, comandament o pantalla tàctil." />
     <link rel="icon" href="data:," />
     <script>
       // Each release removes the files of the one before. Whoever opens the page at that moment may miss
@@ -27,7 +27,7 @@
     <div id="stage"></div>
 
     <div id="hud" hidden>
-      <div class="team team-0"><canvas width="29" height="42"></canvas><b></b><span class="bar"><i></i></span></div>
+      <div class="teams"></div>
       <div class="middle">
         <button type="button" id="mute" aria-label="Sense so" aria-pressed="false">
           <svg viewBox="0 0 12 10" aria-hidden="true"><path d="M0 3h2v-1h1v-1h1v-1h1v10h-1v-1h-1v-1h-1v-1h-2z" /><path class="waves" d="M7 3h1v4h-1zM9 1h1v1h1v6h-1v1h-1v-1h1v-6h-1z" /></svg>
@@ -35,7 +35,7 @@
         <div class="clock" role="timer" aria-label="Segons de torn"></div>
         <button type="button" id="pause" aria-label="Pausa"><svg viewBox="0 0 12 10" aria-hidden="true"><path d="M2 0h3v10h-3zM7 0h3v10h-3z" /></svg></button>
       </div>
-      <div class="team team-1"><canvas width="29" height="42"></canvas><b></b><span class="bar"><i></i></span></div>
+      <div class="teams right"></div>
       <p class="banner" role="status"></p>
       <div class="weapons">
         <kbd class="on-pad">L</kbd>
@@ -58,20 +58,18 @@
     <dialog id="menu" aria-labelledby="title">
       <h1 id="title">Batalla a l’hort</h1>
       <p id="menu-text"></p>
-      <div id="picker" data-on="title over">
-        <fieldset><legend>Equip 1</legend></fieldset>
-        <fieldset><legend>Equip 2</legend></fieldset>
-      </div>
+      <fieldset id="picker" data-on="title over"><legend>Qui juga? <b></b></legend></fieldset>
       <fieldset id="mine" data-on="setup join"><legend>El teu equip</legend></fieldset>
       <fieldset id="scenes" data-on="title over setup"><legend>Paisatge: <b></b></legend></fieldset>
+      <ul id="lobby" data-on="wait"></ul>
+      <button type="button" id="play">Juga</button>
       <div id="invite" data-on="wait">
         <canvas role="img" aria-label="Codi QR per entrar a la partida"></canvas>
         <p>o escriviu-hi el codi <strong id="code"></strong></p>
       </div>
       <button type="button" class="other" id="send" data-on="wait" aria-live="polite"></button>
-      <button type="button" id="play">Juga</button>
       <form id="enter" data-on="setup">
-        <label for="typed">O escriu el codi de l’altre mòbil</label>
+        <label for="typed">O escriu el codi d’una partida</label>
         <input id="typed" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" required />
         <button type="submit">Entra</button>
       </form>
@@ -96,7 +94,7 @@
         <div><dt><kbd>L</kbd> <kbd>R</kbd></dt><dd>Canvia d’eina</dd></div>
         <div><dt><kbd>Start</kbd></dt><dd>Pausa</dd></div>
         <div class="wide"><dt><kbd><svg class="face" viewBox="0 0 9 9" aria-hidden="true"><path opacity=".3" d="M3 0h3v3h-3z" /><path d="M6 3h3v3h-3z" /><path opacity=".3" d="M3 6h3v3h-3z" /><path opacity=".3" d="M0 3h3v3h-3z" /></svg></kbd> <kbd><svg class="face" viewBox="0 0 9 9" aria-hidden="true"><path opacity=".3" d="M3 0h3v3h-3z" /><path opacity=".3" d="M6 3h3v3h-3z" /><path opacity=".3" d="M3 6h3v3h-3z" /><path d="M0 3h3v3h-3z" /></svg></kbd></dt><dd>Mantén premut per carregar i deixa anar per disparar</dd></div>
-        <div class="wide"><dt>Dos</dt><dd>Amb dos comandaments, cadascú porta el seu equip</dd></div>
+        <div class="wide"><dt>Més d’un</dt><dd>Amb un comandament per a cadascú, cada equip té el seu</dd></div>
         <div class="wide"><dt>Mongetera</dt><dd>Dispara per llançar-la i per deixar-la anar. Palanca per gronxar-te, enfilar-te i baixar</dd></div>
       </dl>
       <dl class="help-touch">

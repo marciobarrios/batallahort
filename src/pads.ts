@@ -1,4 +1,4 @@
-// Reads game controllers. One controller plays for both teams; with two, each plays for its own team.
+// Reads game controllers. One controller plays for all teams; with more, each plays for its own.
 import { Input } from './sim.ts'
 
 /** Not a bit of sim/: the start button is for the page. */
@@ -13,8 +13,6 @@ const BUTTONS: [number, number][] = [
 const TILT = 0.5
 
 type Stick = Pick<Gamepad, 'index' | 'connected' | 'axes'> & { buttons: readonly Pick<GamepadButton, 'pressed'>[] }
-/** `player` is missing while there is only one controller. */
-export type Press = { player: number | undefined; bits: number }
 
 function read({ buttons, axes }: Stick) {
   let bits = 0
@@ -37,11 +35,11 @@ export class Pads {
     this.#list = list
   }
 
-  /** Looks at all controllers, once per frame. Returns what was pressed since the last look. */
-  poll(): Press[] {
+  /** Looks at all controllers, once per frame. Returns what each pressed since the last look. */
+  poll() {
     const pads = this.#list().filter((pad) => pad?.connected) as Stick[]
     for (const index of this.#held.keys()) if (!pads.some((pad) => pad.index === index)) this.#held.delete(index)
-    const presses: { index: number; bits: number }[] = []
+    const presses: number[] = []
     for (const pad of pads) {
       const now = read(pad)
       const before = this.#held.get(pad.index)
@@ -49,17 +47,17 @@ export class Pads {
       this.#held.set(pad.index, now)
       this.#stale.set(pad.index, (this.#stale.get(pad.index) ?? 0) & now)
       const bits = now & ~(before ?? 0)
-      if (bits) presses.push({ index: pad.index, bits })
+      if (bits) presses.push(bits)
     }
-    return presses.map(({ index, bits }) => ({ player: this.#player(index), bits }))
+    return presses
   }
 
-  /** The bits for the next tick, from whoever may play for `team`. */
-  take(team: number) {
+  /** The bits for the next tick, from whoever may play for `team`. With fewer controllers than teams, or more, they are shared out in turn. */
+  take(team: number, teams: number) {
     let bits = 0
+    const order = [...this.#held.keys()].sort((a, b) => a - b)
     for (const [index, held] of this.#held) {
-      const player = this.#player(index)
-      if (player === undefined || player === team) bits |= held & ~(this.#stale.get(index) ?? 0)
+      if (order.indexOf(index) % teams === team % order.length) bits |= held & ~(this.#stale.get(index) ?? 0)
       else this.#stale.set(index, held)
     }
     return bits & ~START
@@ -71,9 +69,4 @@ export class Pads {
   }
 
   has(index: number) { return this.#held.has(index) }
-
-  #player(index: number) {
-    if (this.#held.size < 2) return undefined
-    return [...this.#held.keys()].sort((a, b) => a - b).indexOf(index) % 2
-  }
 }

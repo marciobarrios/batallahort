@@ -10,13 +10,13 @@ fn alive_in(w: World, team: i32) -> i32 {
 
 /// Hands the turn to the next living unit of `team`.
 fn start_turn(mut w: World, team: i32) {
-    let from = if team == 0 { w.next_a } else { w.next_b }
-    for k in 0..UNIT_COUNT {
-        let i = (from + k) % UNIT_COUNT
+    let from = w.next[team.to_u64()]
+    for k in 0..w.unit_count {
+        let i = (from + k) % w.unit_count
         let u = w.units[i.to_u64()]
         if u.alive != 0 && u.team == team {
             w.active = i
-            if team == 0 { w.next_a = (i + 1) % UNIT_COUNT } else { w.next_b = (i + 1) % UNIT_COUNT }
+            w.next[team.to_u64()] = (i + 1) % w.unit_count
             break
         }
     }
@@ -31,8 +31,10 @@ fn start_turn(mut w: World, team: i32) {
     emit(mut w, EV_TURN, team, w.active, w.turns)
 }
 
-fn new_game(mut w: World, mut land: [u8], seed: i32) {
+fn new_game(mut w: World, mut land: [u8], seed: i32, teams: i32) {
     w = blank_world()
+    w.teams = clamp(teams, 2, MAX_TEAMS)
+    w.unit_count = if w.teams == 3 { 9 } else { 8 }
     w.rng = max(1, abs(seed % 2147483646))
     w.water = SEA_LEVEL
     for _ in 0..4 { let _ = roll(mut w, 2) }
@@ -41,7 +43,7 @@ fn new_game(mut w: World, mut land: [u8], seed: i32) {
     place_units(mut w, land)
     add_islands(mut land, w.rng.to_u64())
     tidy(mut land)
-    let team = roll(mut w, 2)
+    let team = roll(mut w, w.teams)
     start_turn(mut w, team)
 }
 
@@ -140,17 +142,44 @@ fn burst_one(mut w: World, mut land: [u8]) -> bool {
     false
 }
 
+fn teams_left(w: World) -> i32 {
+    let n: i32 = 0
+    for team in 0..w.teams { if alive_in(w, team) > 0 { n += 1 } }
+    n
+}
+
+/// Hands the turn to the next team that still has somebody, or ends the game.
 fn finish_turn(mut w: World) {
-    let a = alive_in(w, 0)
-    let b = alive_in(w, 1)
-    if a > 0 && b > 0 {
-        let team = 1 - w.team
-        start_turn(mut w, team)
+    let next = DRAW
+    for k in 1..(w.teams + 1) {
+        let team = (w.team + k) % w.teams
+        if next == DRAW && alive_in(w, team) > 0 { next = team }
+    }
+    if teams_left(w) > 1 {
+        start_turn(mut w, next)
         return
     }
-    w.winner = if a > 0 { 0 } else if b > 0 { 1 } else { 2 }
+    w.winner = next
     w.phase = PHASE_OVER
     emit(mut w, EV_OVER, w.winner, 0, 0)
+}
+
+/// Takes the units of players who left off the map, without a blast.
+fn retire(mut w: World, input: i32) {
+    if input < IN_RETIRE || w.phase == PHASE_OVER { return }
+    for i in 0..w.units.len() {
+        let u = w.units[i]
+        if u.alive != 0 && input & (IN_RETIRE << u.team) != 0 {
+            w.units[i].alive = 0
+            w.units[i].hp = 0
+            w.units[i].hurt = 0
+            emit(mut w, EV_RETIRE, px(u.x), px(u.y), i.to_i32())
+        }
+    }
+    if w.phase == PHASE_AIM && teams_left(w) < 2 {
+        w.power = 0
+        w.phase = PHASE_SETTLE
+    }
 }
 
 fn step_phase(mut w: World, mut land: [u8], input: i32) {
@@ -199,6 +228,7 @@ fn step(mut w: World, mut land: [u8], input: i32) {
     w.tick += 1
     w.event_count = 0
     for i in 0..w.units.len() { w.units[i].walking = 0 }
+    retire(mut w, input)
     step_phase(mut w, mut land, input)
     step_shot(mut w, mut land)
     step_rope(mut w, land, input)
@@ -211,7 +241,7 @@ fn step(mut w: World, mut land: [u8], input: i32) {
 
 /// Starts a game. `land` has one byte for each pixel of the map, and 1 is ground.
 @export("g_new")
-pub fn g_new(mut land: [u8], mut w: World, seed: i32) { new_game(mut w, mut land, seed) }
+pub fn g_new(mut land: [u8], mut w: World, seed: i32, teams: i32) { new_game(mut w, mut land, seed, teams) }
 
 /// Plays one tick, a 60th of a second. `input` is a sum of the `IN_*` bits.
 @export("g_tick")
@@ -223,7 +253,7 @@ pub fn root(flag: u32) -> u32 {
     if flag == 7 {
         let land: [u8; 1] = [0u8]
         let w = blank_world()
-        g_new(mut land, mut w, 1)
+        g_new(mut land, mut w, 1, 2)
         g_tick(mut land, mut w, 0)
     }
     flag

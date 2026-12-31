@@ -1,14 +1,18 @@
-// One game on two phones. Every phone runs the whole game; the one whose turn it is sends its input,
-// and the other plays it back a moment later. sim/ makes both games equal.
+// One game on two to four phones. Every phone runs the whole game; the one whose turn it is sends its
+// input, and the others play it back a moment later. sim/ makes all games equal.
+// A seat is a place in the room. Teams are counted from 0 in each game, among the seats that play it.
 import { Input, Phase, type Sim } from './sim.ts'
 
 export type DuelEvent =
-  | { t: 'start'; seed: number; first: number; scene?: number }
-  | { t: 'join'; veg: number }
-  /** `runs` is a list of pairs: the input, and for how many ticks it was held. */
-  | { t: 'run'; runs: number[]; pass?: true; over?: true }
+  /** The first one to join also chose the landscape. */
+  | { t: 'join'; veg: number; scene?: number }
+  /** `seats` has the seat of each team, and `first` is the seat that plays first. */
+  | { t: 'start'; seed: number; seats: number[]; first: number; scene?: number }
+  /** `runs` is a list of pairs: the input, and for how many ticks it was held. `to` is the seat that plays next. */
+  | { t: 'run'; runs: number[]; to?: number; over?: true }
   | { t: 'claim' }
-  | { t: 'leave' }
+  /** `driver` is the seat that plays on. */
+  | { t: 'leave'; driver: number }
 export type Row = { n: number; seat: number; data: string }
 export type Reply = { status: number; body: { n?: number } }
 
@@ -18,10 +22,10 @@ type Hooks = {
   /** Asks for all events after `n`, as the ones here are not to be trusted or not complete. */
   follow(n: number): void
   started(scene?: number): void
-  joined(veg: number): void
-  left(seat: number): void
+  /** Somebody came or went. */
+  changed(): void
   gone(): void
-  /** The other player is away, so this phone ends that turn. */
+  /** The player whose turn it is is away, so this phone ends that turn. */
   claimed(): void
 }
 
@@ -36,8 +40,16 @@ const STOCK_WAIT_MS = 400
 const LATE = 45
 const VERY_LATE = 600
 
+type Outgoing = { n: number; runs: number[]; to?: number; over?: true }
+
 export class Duel {
   readonly seat: number
+  /** The vegetable of each seat that is taken. */
+  readonly players = new Map<number, number>()
+  /** The seat of each team of this game. */
+  seats: number[] = []
+  /** The landscape that was chosen for this room. */
+  scene: number | undefined
   readonly #sim: Sim
   readonly #hooks: Hooks
   /** Events known to be in the log, and those that came before their turn. */
@@ -48,14 +60,13 @@ export class Duel {
   #driver = -1
   #ready = false
   #over = false
-  #joined = false
-  #closed = false
+  #started = false
   /** Milliseconds since the last event, not counting the time in which the page slept. */
   #silence = 0
   #out: number[] = []
-  #end: { pass?: true; over?: true } = {}
+  #end: { to?: number; over?: true } = {}
   #outAge = 0
-  #flight: { n: number } | undefined
+  #flight: Outgoing | undefined
   #sinceTry = 0
   #epoch = 0
 
@@ -66,10 +77,12 @@ export class Duel {
   }
 
   get n() { return this.#n }
-  get begun() { return this.#joined && !this.#closed }
+  get begun() { return this.#started && this.players.size > 1 }
+  /** The team of this phone. */
+  get team() { return this.seats.indexOf(this.seat) }
   get driving() { return this.begun && !this.#over && this.#driver === this.seat && !this.#backlog }
   /** Whether the player of this phone may play now. */
-  get mine() { return this.driving && this.#sim.head.team === this.seat }
+  get mine() { return this.driving && this.#sim.head.team === this.team }
   /** So many ticks behind that they should pass unseen. */
   get behind() { return this.begun && this.#backlog > VERY_LATE }
   get offline() { return this.#outAge > PATIENCE_MS }
@@ -84,10 +97,16 @@ export class Duel {
     for (let row = this.#early.get(this.#n + 1); row; row = this.#early.get(this.#n + 1)) {
       this.#early.delete(row.n)
       const event: DuelEvent = JSON.parse(row.data)
-      const local = event.t !== 'leave' && (this.#flight || this.#out.length)
+      const local = this.#flight || this.#out.length
       if (local && row.seat === this.seat && row.n === this.#flight?.n) return
-      // Somebody else wrote what this phone wanted to write, so what it played since then never happened.
-      if (local && !this.#over) return this.restart()
+      if (event.t === 'leave') {
+        // The game itself did not change, so what this phone plays stays true and goes one place later.
+        if (this.#flight?.n === row.n) this.#flight.n++
+        if ((this.#flight?.to ?? this.#end.to) === row.seat) return this.restart()
+      } else if (local && !this.#over) {
+        // Somebody else wrote what this phone wanted to write, so what it played since then never happened.
+        return this.restart()
+      }
       this.#n = row.n
       this.#silence = 0
       this.#apply(row.seat, event)
@@ -97,25 +116,29 @@ export class Duel {
   #apply(seat: number, event: DuelEvent) {
     if (event.t === 'start') {
       this.#clear()
+      this.#started = true
       this.#driver = event.first
-      this.#sim.newGame(event.seed)
+      this.seats = event.seats
+      this.#sim.newGame(event.seed, event.seats.length)
       this.#hooks.started(event.scene)
     } else if (event.t === 'join') {
-      this.#joined = true
-      this.#hooks.joined(event.veg)
+      this.players.set(seat, event.veg)
+      this.scene = event.scene ?? this.scene
+      this.#hooks.changed()
     } else if (event.t === 'run') {
       this.#queue.push(...event.runs)
       for (let i = 1; i < event.runs.length; i += 2) this.#backlog += event.runs[i]
-      this.#ready ||= Boolean(event.pass || event.over) || this.#backlog >= STOCK
-      if (event.pass) this.#driver = 1 - seat
+      this.#ready ||= Boolean(event.to !== undefined || event.over) || this.#backlog >= STOCK
+      this.#driver = event.to ?? this.#driver
       if (event.over) this.#over = true
     } else if (event.t === 'claim') {
       this.#driver = seat
       this.#ready = true
       if (seat === this.seat) this.#hooks.claimed()
     } else {
-      this.#closed = true
-      this.#hooks.left(seat)
+      this.players.delete(seat)
+      if (this.#driver === seat) this.#driver = event.driver
+      this.#hooks.changed()
     }
   }
 
@@ -136,7 +159,9 @@ export class Duel {
     this.#n = 0
     this.#early.clear()
     this.#driver = -1
-    this.#joined = false
+    this.#started = false
+    this.seats = []
+    this.players.clear()
     this.#hooks.follow(0)
   }
 
@@ -156,18 +181,26 @@ export class Duel {
       return true
     }
     if (this.#driver !== this.seat || this.offline) return false
-    const mine = this.#sim.head.team === this.seat
-    this.#record(mine ? input : Input.Skip)
+    const before = this.#sim.head.team
+    this.#record((before === this.team ? input : Input.Skip) | this.#retired())
     const { phase, team } = this.#sim.head
     if (phase === Phase.Over) {
       this.#end = { over: true }
       this.#over = true
-    } else if (mine && team !== this.seat) {
-      this.#end = { pass: true }
-      this.#driver = team
+    } else if (team !== before && team !== this.team) {
+      this.#driver = this.seats[team]
+      this.#end = { to: this.#driver }
       this.#silence = 0
     }
     return true
+  }
+
+  /** The bits that take out who left. Whoever plays now does it, so that it happens at the same tick on every phone. */
+  #retired() {
+    const left = this.seats.filter((seat) => !this.players.has(seat)).map((seat) => this.seats.indexOf(seat))
+    if (!left.length) return 0
+    const { units } = this.#sim
+    return left.filter((team) => units.some((unit) => unit.team === team && unit.alive)).reduce((bits, team) => bits | (Input.Retire << team), 0)
   }
 
   #record(input: number) {
@@ -187,7 +220,7 @@ export class Duel {
     }
     this.#sinceTry += ms
     if (this.#flight || this.#out.length) this.#outAge += ms
-    if (!this.#flight && this.#out.length && (this.#sinceTry >= SEND_EVERY_MS || this.#end.pass || this.#end.over)) {
+    if (!this.#flight && this.#out.length && (this.#sinceTry >= SEND_EVERY_MS || this.#end.to !== undefined || this.#end.over)) {
       const body = { n: this.#n + 1, runs: this.#out, ...this.#end }
       this.#out = []
       this.#end = {}
@@ -201,15 +234,18 @@ export class Duel {
     }
   }
 
-  async #send(body: { n: number; runs: number[] }) {
+  async #send(body: Outgoing) {
     const epoch = this.#epoch
-    this.#flight = { n: body.n }
+    this.#flight = body
     this.#sinceTry = 0
     for (;;) {
-      const reply = await this.#hooks.call('send', body).catch(() => undefined)
+      const { n } = body
+      const reply = await this.#hooks.call('send', { ...body }).catch(() => undefined)
       if (epoch !== this.#epoch) return
       if (reply?.status === 200) break
       if (reply?.status === 404) return this.#hooks.gone()
+      // Somebody left at that moment and took this place in the log.
+      if (reply?.status === 409 && body.n !== n) continue
       if (reply && reply.status < 500 && reply.status !== 429) return this.restart()
       await new Promise((done) => setTimeout(done, RETRY_MS))
       if (epoch !== this.#epoch) return
