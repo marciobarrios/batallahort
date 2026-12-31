@@ -22,6 +22,7 @@ export class Sound {
 
   /** Browsers allow sound only after a key or a click, so call this from one. */
   wake() {
+    this.#claim()
     if (!this.#ctx) {
       this.#ctx = new AudioContext()
       const { sampleRate } = this.#ctx
@@ -40,7 +41,14 @@ export class Sound {
   get volume() { return this.#volume }
   set volume(volume) {
     this.#volume = volume
+    this.#claim()
     if (this.#ctx) void this.#play(this.#ctx)
+  }
+
+  /** An iPhone in silent mode mutes a page unless it says that it plays media. Only Safari's engine has this. */
+  #claim() {
+    const { audioSession } = navigator as { audioSession?: { type: string } }
+    if (audioSession) audioSession.type = this.#volume === 'none' ? 'auto' : 'playback'
   }
 
   /** Changes to the next song. */

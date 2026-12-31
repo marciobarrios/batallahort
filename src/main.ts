@@ -637,7 +637,7 @@ addEventListener('resize', () => {
 showControls(matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys')
 addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch') showControls('touch') }, true)
 // A controller may start the game, but only a key, a click or a touch may turn the sound on.
-for (const type of ['pointerup', 'keydown']) addEventListener(type, () => sound.wake())
+for (const type of ['pointerup', 'click', 'keydown']) addEventListener(type, () => sound.wake())
 
 let grip: { id: number; x: number; y: number } | undefined
 view.canvas.addEventListener('pointerdown', (event) => {
