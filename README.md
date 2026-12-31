@@ -48,6 +48,7 @@ This needs Clang 16 or newer and `wasm-ld`, from lld or from Rust.
 | `src/duel.ts` | A game on several phones: what to send, what to play back, who is away |
 | `src/net.ts`, `api/` | Requests, the live list of events, and the server |
 | `src/main.ts`, `src/keys.ts`, `src/pads.ts`, `src/sound.ts` | Loop, menus, input and sound |
+| `src/music/` | Three songs, made with Eleven Music v2.5; each game plays the next one. `src/sound.ts` has the points where they repeat. |
 
 `sim/` uses whole numbers only and has no clock and no outside randomness, so the same seed and keys always give the same game. Online play relies on that and sends only the keys. Keep floats and anything that is only for show out of `sim/`.
 

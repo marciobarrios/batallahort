@@ -9,7 +9,7 @@ import { Pads, START } from './pads.ts'
 import { drawQr } from './qr.ts'
 import { DRAW, Ev, type GameEvent, Input, Phase, Sim, Weapon } from './sim.ts'
 import { drawPostcard, SCENES } from './scenery.ts'
-import { Sound } from './sound.ts'
+import { Sound, type Volume } from './sound.ts'
 import { drawVeggie } from './veggies.ts'
 import { VEGGIE_COLOR, View } from './view.ts'
 
@@ -150,7 +150,10 @@ function pause() {
 
 function play() {
   sound.wake()
-  if (state !== 'paused') newGame()
+  if (state !== 'paused') {
+    newGame()
+    sound.nextSong()
+  }
   resume()
 }
 
@@ -164,10 +167,25 @@ function resume() {
   pads.clear()
 }
 
-function toggleSound() {
-  sound.muted = !sound.muted
-  muteButton.setAttribute('aria-pressed', String(sound.muted))
-  say(sound.muted ? 'Sense so' : 'Amb so')
+const VOLUMES: Record<Volume, string> = { music: 'Amb música', effects: 'Sense música', none: 'Sense so' }
+let volumeChosen = false
+
+function setVolume(volume: Volume) {
+  sound.volume = volume
+  muteButton.dataset.volume = volume
+  muteButton.setAttribute('aria-label', `So: ${VOLUMES[volume].toLowerCase()}`)
+}
+
+/** Goes from music to only effects, to silence, and back to music. */
+function nextVolume() {
+  volumeChosen = true
+  setVolume(sound.volume === 'music' ? 'effects' : sound.volume === 'effects' ? 'none' : 'music')
+  say(VOLUMES[sound.volume])
+}
+
+/** Phones that play side by side would all play the song at another point, so only the first one has it at the start. */
+function guestVolume(guest: boolean) {
+  if (!volumeChosen) setVolume(guest ? 'effects' : 'music')
 }
 
 /** Tells the view how much of the window is under the buttons for fingers. */
@@ -361,6 +379,7 @@ function address(code?: string) {
 function goHome(text = INTRO) {
   live?.stop()
   duel = live = seat = undefined
+  guestVolume(false)
   keepSeat(undefined)
   void awake?.release()
   awake = undefined
@@ -407,6 +426,7 @@ async function create() {
 }
 
 async function openJoin(code: string, late = false) {
+  guestVolume(true)
   const reply = await ask('look', { code })
   if (!reply) return
   const taken = reply.body.taken as number[]
@@ -425,6 +445,7 @@ async function openJoin(code: string, late = false) {
 /** Joins the events of a room. All that happens then comes from there. */
 function connect(mine: Seat) {
   seat = mine
+  guestVolume(mine.seat > 0)
   keepSeat(mine)
   void holdSeat(mine)
   history.replaceState(null, '', address(mine.code))
@@ -514,6 +535,7 @@ async function arrive(code: string) {
 
 function begin() {
   showTeams()
+  sound.nextSong()
   if (state !== 'online-pause') resume()
   react(sim.events)
   void stayAwake()
@@ -589,7 +611,7 @@ addEventListener('keydown', (event) => {
     event.preventDefault()
     pause()
   } else if (event.code === 'KeyM' && !event.repeat) {
-    toggleSound()
+    nextVolume()
   } else if (keys.press(event.code)) {
     showControls('keys')
     event.preventDefault()
@@ -601,7 +623,12 @@ addEventListener('gamepaddisconnected', (event) => { if (pads.has(event.gamepad.
 // With several phones the game goes on without this one.
 const sleepNow = () => (duel ? keys.clear() : pause())
 addEventListener('blur', sleepNow)
-document.addEventListener('visibilitychange', () => document.hidden && sleepNow())
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    sleepNow()
+    sound.sleep()
+  } else sound.resume()
+})
 addEventListener('resize', () => {
   view.resize()
   measure()
@@ -641,7 +668,7 @@ for (const button of padButtons) {
     keys.release(key)
   })
 }
-muteButton.addEventListener('click', toggleSound)
+muteButton.addEventListener('click', nextVolume)
 pauseButton.addEventListener('click', pause)
 // A long press must not open the menu of the browser.
 addEventListener('contextmenu', (event) => event.preventDefault())

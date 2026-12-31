@@ -1,7 +1,23 @@
-// Short sounds made from noise and tones, so that there are no files to load.
+// Each song repeats after its seconds. The files have a little more on both sides, because MP3 adds silence at the ends.
+const LOOP_START = 0.1
+const SONGS = [
+  { url: new URL('./music/mischief.mp3', import.meta.url), seconds: 48.0052 },
+  { url: new URL('./music/festival.mp3', import.meta.url), seconds: 51.4243 },
+  { url: new URL('./music/march.mp3', import.meta.url), seconds: 39.2277 },
+]
+
+/** Low enough to hear the explosions over it. */
+const MUSIC = 0.3
+
+export type Volume = 'music' | 'effects' | 'none'
+
+/** Short sounds made from noise and tones, and songs that repeat. */
 export class Sound {
-  muted = false
+  #volume: Volume = 'music'
   #ctx: AudioContext | undefined
+  #song = Math.floor(Math.random() * SONGS.length)
+  #music: { song: number; source: AudioBufferSourceNode; gain: GainNode } | undefined
+  #loading = false
   #noise: AudioBuffer | undefined
 
   /** Browsers allow sound only after a key or a click, so call this from one. */
@@ -14,6 +30,53 @@ export class Sound {
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     }
     void this.#ctx.resume()
+    void this.#play(this.#ctx)
+  }
+
+  /** Stops everything while nobody sees the page. `wake` or `resume` goes on. */
+  sleep() { void this.#ctx?.suspend() }
+  resume() { void this.#ctx?.resume() }
+
+  get volume() { return this.#volume }
+  set volume(volume) {
+    this.#volume = volume
+    if (this.#ctx) void this.#play(this.#ctx)
+  }
+
+  /** Changes to the next song. */
+  nextSong() {
+    this.#song = (this.#song + 1) % SONGS.length
+    if (this.#ctx) void this.#play(this.#ctx)
+  }
+
+  /** Loads each song when it has to be heard. Without it the game goes on. */
+  async #play(ctx: AudioContext) {
+    this.#music?.gain.gain.setTargetAtTime(this.#volume === 'music' ? MUSIC : 0, ctx.currentTime, 0.1)
+    if (this.#loading) return
+    this.#loading = true
+    try {
+      // The song may change again while one loads.
+      while (this.#volume === 'music' && this.#music?.song !== this.#song) {
+        const song = this.#song
+        const { url, seconds } = SONGS[song]
+        const response = await fetch(url)
+        if (!response.ok) return
+        const buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+        if (song !== this.#song) continue
+        const source = new AudioBufferSourceNode(ctx, { buffer, loop: true, loopStart: LOOP_START, loopEnd: LOOP_START + seconds })
+        const gain = new GainNode(ctx, { gain: 0 })
+        gain.gain.setTargetAtTime(this.#volume === 'music' ? MUSIC : 0, ctx.currentTime, 0.1)
+        source.connect(gain).connect(ctx.destination)
+        source.start(0, LOOP_START)
+        this.#music?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.1)
+        this.#music?.source.stop(ctx.currentTime + 1)
+        this.#music = { song, source, gain }
+      }
+    } catch {
+      // The next touch tries again.
+    } finally {
+      this.#loading = false
+    }
   }
 
   explode(radius: number) {
@@ -44,7 +107,7 @@ export class Sound {
 
   #tone(type: OscillatorType, from: number, to: number, seconds: number, volume: number, wait = 0) {
     const ctx = this.#ctx
-    if (!ctx || this.muted) return
+    if (!ctx || this.#volume === 'none') return
     const at = ctx.currentTime + wait
     const osc = new OscillatorNode(ctx, { type, frequency: from })
     osc.frequency.exponentialRampToValueAtTime(to, at + seconds)
@@ -55,7 +118,7 @@ export class Sound {
 
   #burst(seconds: number, from: number, to: number, volume: number) {
     const ctx = this.#ctx
-    if (!ctx || !this.#noise || this.muted) return
+    if (!ctx || !this.#noise || this.#volume === 'none') return
     const at = ctx.currentTime
     const source = new AudioBufferSourceNode(ctx, { buffer: this.#noise, loop: true })
     const filter = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: from })

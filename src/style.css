@@ -53,8 +53,8 @@ b { font-weight: 400; }
 .middle button { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; pointer-events: auto; background: var(--ink); }
 .middle button:hover { background: #43304a; }
 .middle svg { width: 24px; height: 20px; }
-#mute[aria-pressed='true'] .waves { display: none; }
-#mute[aria-pressed='true'] { color: #a48aa0; }
+#mute:not([data-volume='music']) .note, #mute[data-volume='music'] :is(.speaker, .waves), #mute[data-volume='none'] .waves { display: none; }
+#mute[data-volume='none'] { color: #a48aa0; }
 .clock {
   min-width: 2.2em; padding: 2px 8px; text-align: center; font-size: 48px; line-height: 1;
   font-variant-numeric: tabular-nums; background: var(--ink);
