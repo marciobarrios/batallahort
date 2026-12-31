@@ -81,17 +81,17 @@ b { font-weight: 400; }
 
 .pad { display: none; gap: 10px; }
 .pad button {
-  display: grid; place-items: center; width: 76px; height: 76px; padding: 0; pointer-events: auto; touch-action: none;
-  background: rgb(42 26 46 / 82%); border: 3px solid var(--paper);
+  display: grid; place-items: center; width: var(--key); height: var(--key); padding: 0; pointer-events: auto; touch-action: none;
+  background: rgb(42 26 46 / 22%); border: 2px solid rgb(253 243 227 / 50%); text-shadow: 2px 2px 0 var(--ink);
 }
-.pad button.down { color: var(--ink); background: var(--sun); border-color: var(--sun); }
-.pad svg { width: 32px; height: 32px; }
+.pad button.down { background: rgb(255 227 122 / 55%); border-color: var(--sun); }
+.pad svg { width: 28px; height: 28px; opacity: 0.85; filter: drop-shadow(2px 2px 0 rgb(42 26 46 / 60%)); }
 .left svg { transform: scaleX(-1); }
 .up svg { transform: rotate(-90deg); }
 .down-arrow svg { transform: rotate(90deg); }
-.pad .jump { grid-column: 1 / -1; width: 100%; height: 60px; }
-.pad .shoot { grid-area: 1 / 2 / 3 / 3; width: 124px; height: 100%; font-size: 32px; color: var(--ink); background: var(--sun); border-color: var(--sun); }
-.pad .shoot.down { background: #ff8f5a; border-color: #ff8f5a; }
+.pad .jump { grid-column: 1 / -1; width: 100%; height: calc(var(--key) * 0.8); }
+.pad .shoot { grid-area: 1 / 2 / 3 / 3; width: calc(var(--key) * 1.6); height: 100%; font-size: 28px; background: rgb(255 227 122 / 24%); border-color: rgb(255 227 122 / 75%); }
+.pad .shoot.down { background: rgb(255 143 90 / 60%); border-color: #ff8f5a; }
 
 .gamepad .help-pad { display: grid; }
 .gamepad .weapons kbd:not(.on-pad) { display: none; }
@@ -100,12 +100,14 @@ b { font-weight: 400; }
 /* With fingers the pads take the lower corners, the weapons go between them and the wind goes up. */
 .touch kbd, .help-touch, .help-pad, .touch .help-keys, .gamepad .help-keys { display: none; }
 .touch .help-touch { display: grid; }
-.touch #hud { --side: 210px; grid-template-columns: minmax(var(--side), 1fr) auto minmax(var(--side), 1fr); }
+.touch #hud { --key: 66px; --side: calc(var(--key) * 2.6 + 10px); grid-template-columns: minmax(var(--side), 1fr) auto minmax(var(--side), 1fr); }
 .touch .pad { display: grid; grid-template-columns: auto auto; grid-row: 3; align-self: end; }
 .touch .pad-move { grid-column: 1; justify-self: start; }
 .touch .pad-aim { grid-column: 3; justify-self: end; }
 .touch .weapons { grid-area: 3 / 2; margin: 0; gap: 6px; align-self: end; justify-content: center; }
-.touch .weapons button { min-height: 56px; padding-inline: 6px; }
+.touch .weapons button { min-height: 52px; padding-inline: 6px; background: rgb(42 26 46 / 30%); border: 2px solid transparent; text-shadow: 2px 2px 0 var(--ink); }
+.touch .weapons button[aria-pressed='true'] { background: rgb(42 26 46 / 50%); border-color: var(--sun); }
+.touch :is(.middle button, .clock, .wind) { background: rgb(42 26 46 / 45%); }
 .touch .weapons button:not(.fuse) span { display: none; }
 .touch .wind { position: absolute; grid-area: auto; align-self: start; top: 96px; right: max(16px, env(safe-area-inset-right)); }
 
@@ -155,30 +157,42 @@ dd { margin: 0; color: var(--dim); }
   .middle button { width: 44px; height: 44px; }
   #picker, dl { grid-template-columns: 1fr; }
 }
+/* Phones: smaller keys, and the wind in one line below the clock. */
+@media (max-width: 760px), (max-height: 480px) {
+  .touch #hud { --key: 52px; }
+  .touch .pad { gap: 8px; }
+  .touch .pad svg { width: 22px; height: 22px; }
+  .touch .pad .shoot { font-size: 22px; }
+  .touch .weapons { gap: 4px; }
+  .touch .weapons button { min-height: 44px; padding: 2px 4px; font-size: 18px; }
+  .touch .weapons button:not(.fuse) { width: 44px; justify-content: center; }
+  .touch .weapons canvas { width: 40.5px; height: 27px; }
+  .touch .wind {
+    top: calc(max(10px, env(safe-area-inset-top)) + 50px); right: 50%; translate: 50% 0;
+    grid-template-columns: auto 1fr; align-items: center; gap: 8px; width: 150px; padding: 2px 8px; font-size: 18px;
+  }
+  .touch .gauge { height: 8px; }
+  .touch .banner { margin-top: 34px; padding: 3px 12px; font-size: 22px; text-wrap: balance; background: rgb(42 26 46 / 65%); }
+}
 @media (max-width: 760px) and (min-height: 481px) {
   .touch #hud { --side: 0px; grid-template-rows: auto 1fr auto auto; }
   .touch .weapons { grid-area: 3 / 1 / 4 / -1; }
   .touch .pad { grid-row: 4; }
   .touch .pad-move { grid-column: 1 / 3; }
   .touch .pad-aim { grid-column: 2 / 4; }
-  .touch .wind { top: 76px; right: 50%; translate: 50% 0; }
+  .touch .wind { top: calc(max(16px, env(safe-area-inset-top)) + 56px); }
 }
 @media (max-width: 480px) {
   .clock { min-width: 1.8em; }
   .middle { gap: 4px; }
-  .touch .weapons button:not(.fuse) { padding-inline: 0; }
-  .touch .pad { gap: 8px; }
-  .touch .pad button { width: 64px; height: 64px; }
-  .touch .pad .jump { width: 100%; height: 56px; }
-  .touch .pad .shoot { width: 104px; height: 100%; font-size: 26px; }
 }
 @media (max-height: 480px) {
-  .touch #hud { --side: 174px; }
-  .touch .pad button { width: 60px; height: 60px; }
-  .touch .pad .jump { width: 100%; height: 48px; }
-  .touch .pad .shoot { width: 104px; height: 100%; font-size: 26px; }
-  .touch .wind { top: 84px; width: 140px; }
-  .banner, .touch .banner { margin-top: 0; font-size: clamp(20px, 3.2vw, 28px); }
+  .touch #hud { padding-block: 10px max(10px, env(safe-area-inset-bottom)); gap: 4px 12px; }
+  .touch .team canvas { width: 29px; height: 42px; margin-block: 0; }
+  .touch .clock { font-size: 34px; }
+  .touch .middle button { width: 44px; height: 44px; }
+  .banner { margin-top: 0; font-size: 24px; }
+  .touch .banner { margin-top: 30px; font-size: 18px; }
   #menu { padding: 12px 24px; }
   h1 { font-size: 40px; }
   #menu p { margin: 4px 0; }

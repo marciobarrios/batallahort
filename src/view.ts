@@ -36,6 +36,8 @@ function centered(texture: Texture, x = 0.5, y = 0.5) {
 
 export class View {
   scale = 1
+  /** Heights of the parts of the window that signs and buttons for fingers cover, in CSS pixels. The game stays between them. */
+  covered = { top: 0, bottom: 0 }
   /** The kind of vegetable of each team. */
   teams = [2, 1]
   readonly #app: Application
@@ -142,12 +144,12 @@ export class View {
 
   /**
    * Fills the window. A pixel of the art is a whole number of pixels of the screen, so that all are squares
-   * of one size, and never smaller than a CSS pixel, so that a phone does not get a picture for ants.
+   * of one size. They are not smaller than a CSS pixel, except on a phone on its side, which is very low.
    */
   resize() {
     const dots = devicePixelRatio || 1
     const fit = Math.min(innerHeight / VIEW_H, innerWidth / VIEW_W)
-    this.scale = Math.max(Math.ceil(dots), Math.round(fit * dots)) / dots
+    this.scale = Math.max(Math.ceil(innerHeight < 480 ? dots * 0.6 : dots), Math.round(fit * dots)) / dots
     const width = Math.ceil(innerWidth / this.scale)
     const height = Math.ceil(innerHeight / this.scale)
     this.#app.renderer.resize(width, height)
@@ -315,6 +317,7 @@ export class View {
     anchor(body, 0.5, 1)
     body.scale.x = unit.facing
     health.y = -tallness(kind) - 1
+    health.scale.set(this.scale < 1 ? 2 : 1)
     health.texture = numberTexture(String(unit.hp), VEGGIE_COLOR[kind])
     anchor(health, 0.5, 1)
     health.visible = !aiming
@@ -506,7 +509,7 @@ export class View {
     const target = shot.kind
       ? { x: px(shot.x), y: px(shot.y) }
       : (this.#look ?? this.#focus ?? (unit.alive ? { x: px(unit.x) + unit.facing * 30, y: px(unit.y) - 30 - lift } : this.#camera))
-    const goal = this.#inside(target)
+    const goal = this.#inside(target === this.#look ? target : { x: target.x, y: target.y + (this.covered.bottom - this.covered.top) / this.scale / 2 })
     const ease = this.#look === target ? 1 : shot.kind ? 0.16 : 0.08
     this.#camera.x += (goal.x - this.#camera.x) * ease
     this.#camera.y += (goal.y - this.#camera.y) * ease
@@ -516,6 +519,6 @@ export class View {
   #inside({ x, y }: { x: number; y: number }) {
     const { width, height } = this.#app.renderer
     const fit = (v: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, v)))
-    return { x: fit(x, width / 2 - 80, MAP_W + 80 - width / 2), y: fit(y, height / 2 - 160, MAP_H + 12 - height / 2) }
+    return { x: fit(x, width / 2 - 80, MAP_W + 80 - width / 2), y: fit(y, height / 2 - 160, MAP_H + 12 + this.covered.bottom / this.scale - height / 2) }
   }
 }

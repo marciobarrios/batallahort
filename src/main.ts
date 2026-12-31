@@ -121,6 +121,7 @@ function play() {
   sound.wake()
   menu.close()
   hud.hidden = false
+  measure()
   if (state !== 'paused') newGame()
   state = 'playing'
   keys.clear()
@@ -133,9 +134,18 @@ function toggleSound() {
   say(sound.muted ? 'Sense so' : 'Amb so')
 }
 
+/** Tells the view how much of the window is under the buttons for fingers. */
+function measure() {
+  const touch = document.documentElement.className === 'touch' && !hud.hidden
+  const tops = [...document.querySelectorAll('.pad, .weapons')].map((element) => element.getBoundingClientRect().top)
+  view.covered = touch ? { top: find('.wind').getBoundingClientRect().bottom, bottom: innerHeight - Math.min(...tops) } : { top: 0, bottom: 0 }
+}
+
 /** Shows the help for what the players use. Many devices have more than one, so the last one used counts. */
 function showControls(kind: 'keys' | 'touch' | 'gamepad') {
-  if (document.documentElement.className !== kind) document.documentElement.className = kind
+  if (document.documentElement.className === kind) return
+  document.documentElement.className = kind
+  measure()
 }
 
 /** Gives a team its vegetable. Two teams of the same one would look alike, so the other team swaps. */
@@ -261,7 +271,10 @@ addEventListener('keyup', (event) => keys.release(event.code))
 addEventListener('gamepaddisconnected', (event) => { if (pads.has(event.gamepad.index)) pause() })
 addEventListener('blur', pause)
 document.addEventListener('visibilitychange', () => document.hidden && pause())
-addEventListener('resize', () => view.resize())
+addEventListener('resize', () => {
+  view.resize()
+  measure()
+})
 
 showControls(matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys')
 addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch') showControls('touch') }, true)
