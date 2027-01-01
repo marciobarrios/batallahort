@@ -281,3 +281,61 @@ test('with three, the turn of one who is gone passes on to the right player', as
   assert.ok(server.over)
   for (const { sim } of phones) assert.deepEqual(sim.units, phones[0].sim.units)
 })
+
+test('the phone that just played still follows the next turn before its send is answered', async () => {
+  const scratch = load()
+  scratch.newGame(9, 2)
+  const first = scratch.head.team
+  const server = new Server(9, first, 2)
+  let hold: (() => void) | undefined
+  const phones = [0, 1].map((seat) => {
+    const sim = load()
+    const seen = { n: 0 }
+    const duel = new Duel(sim, seat, {
+      call: async (action, body) => {
+        const reply = server.handle(seat, action, body)
+        if (action === 'send' && seat === first && body.to !== undefined) await new Promise<void>((done) => { hold = done })
+        return reply
+      },
+      follow: (n) => { seen.n = n },
+      started() {}, changed() {}, gone() {}, claimed() {},
+    })
+    return { sim, duel, seen }
+  })
+  const frame = (phone: (typeof phones)[number]) => {
+    if (server.rows.length > phone.seen.n) {
+      const news = server.rows.slice(phone.seen.n)
+      phone.seen.n = server.rows.length
+      phone.duel.receive(news)
+    }
+    for (let i = 0; i < 8; i++) phone.duel.tick(phone.duel.mine ? Input.Skip : 0)
+    phone.duel.pump(FRAME)
+  }
+  for (let i = 0; i < 8; i++) {
+    for (const phone of phones) frame(phone)
+    await breathe()
+  }
+  const actor = phones[first]
+  const watcher = phones[1 - first]
+  for (let i = 0; i < 400 && actor.sim.head.team === first; i++) {
+    frame(actor)
+    frame(watcher)
+    await breathe()
+  }
+  assert.equal(server.driver, 1 - first, 'the turn change reached the log')
+  const watcherTick = watcher.sim.head.tick
+  for (let i = 0; i < 80; i++) {
+    frame(actor)
+    frame(watcher)
+    await breathe()
+  }
+  assert.ok(watcher.sim.head.tick > watcherTick, 'the next player moved')
+  assert.ok(actor.sim.head.tick > watcherTick, 'the previous player played that turn back before the send answered')
+  hold?.()
+  for (let i = 0; i < 40; i++) {
+    frame(actor)
+    frame(watcher)
+    await breathe()
+  }
+  assert.deepEqual(actor.sim.units, watcher.sim.units)
+})
