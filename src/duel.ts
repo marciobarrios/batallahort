@@ -98,12 +98,17 @@ export class Duel {
       this.#early.delete(row.n)
       const event: DuelEvent = JSON.parse(row.data)
       const local = this.#flight || this.#out.length
-      if (local && row.seat === this.seat && row.n === this.#flight?.n) return
+      // The log can echo this phone's write before the request answers. Later events still have to play.
+      if (this.#flight && row.seat === this.seat && row.n === this.#flight.n) {
+        this.#n = row.n
+        this.#silence = 0
+        continue
+      }
       if (event.t === 'leave') {
         // The game itself did not change, so what this phone plays stays true and goes one place later.
         if (this.#flight?.n === row.n) this.#flight.n++
         if ((this.#flight?.to ?? this.#end.to) === row.seat) return this.restart()
-      } else if (local && !this.#over) {
+      } else if (local && !this.#over && !(this.#flight && row.n > this.#flight.n)) {
         // Somebody else wrote what this phone wanted to write, so what it played since then never happened.
         return this.restart()
       }
@@ -250,7 +255,7 @@ export class Duel {
       await new Promise((done) => setTimeout(done, RETRY_MS))
       if (epoch !== this.#epoch) return
     }
-    this.#n = body.n
+    if (body.n > this.#n) this.#n = body.n
     this.#flight = undefined
     this.#outAge = 0
     this.receive([])
